@@ -92,6 +92,34 @@ Die Bildrate hängt an der Pixelzahl (Navigation, Frankfurt z14: 9 Bilder/s bei
 nicht die CPU. Der Navigationsstil (24 Ebenen, Höhenlinien) kostet in der Stadt
 bei z14 etwa das Dreifache des einfachen Stils.
 
+## Platform View im echten Embedder (Stufe 2)
+
+- Plugin [maplibre_view/native](../maplibre_view/native/src/maplibre_view.cc) (`libmaplibre_view.so`,
+  Bauart wie video_grabber): je View ein Thread mit eigener GLib-Schleife, MapLibre
+  (GObject-Bindung) rendert im Modus CONTINUOUS in einen Ring aus 4 ARGB8888-dma-bufs,
+  jedes fertige Bild geht per `ihs_pv_submit` an die Shell (`buffer_id` = Slot,
+  höchstens 2 Bilder gehalten). Bilder angefordert bei `redraw_wake`, höchstens ~60/s.
+  Ohne gbm-Gerät (WSL) steigt der Factory mit `IHS_PV_ERR_UNSUPPORTED` aus.
+- Test-App [maplibre_view/app](../maplibre_view/app/lib/main.dart): Karte im Vollbild,
+  Gesten in Flutter erkannt und per FFI als Kamera-Delta an MapLibre, Knöpfe darüber,
+  Zeile mit Bildern/s und RSS. `MLV_AUTODRIVE=1` fährt die Fahrten aus probe_ring.py.
+- Gebaut: Plugin direkt auf jeep-pi (cmake/ninja, siehe CMakeLists.txt), App mit
+  `emb cross … --backend drm-kms-egl` (emb-Workspace, Flutter 3.47.5).
+- Shell bewilligt `TEXTURE_DMABUF_IMPORT` (kind 1) mit AR24 linear; die Shell setzt
+  Karte und Flutter-Widgets zusammen (Bild: Share `anhaenge/maplibre-probe-2026-12-01/platform-view/shot1.png`).
+
+Gemessen auf jeep-pi, 1024×600, Navigationsstil, Frontend-Dienst dafür gestoppt
+(Backend lief weiter), zwei Runden:
+
+| Fahrt | angezeigt Bilder/s | an die Shell übergeben |
+|---|---|---|
+| Frankfurt z14 Ost (schnell) | 17–19 | 17–20 |
+| Frankfurt z16 Nord | 27–31 | 26–30 |
+| Hessen z8 Ost | 40–53 | 48–60 |
+
+**Speicher der ganzen App mit Karte: 224–285 MB RSS** (heute ~400 MB mit flutter_map).
+Keine Übergabefehler. Bei stehender Karte werden keine Bilder erzeugt.
+
 ## Nicht geprüft (Stufe 2)
 
 - Anzeige im echten Frontend als `ihs_pv`-Platform-View (dma-buf, Vorlage video_grabber),
