@@ -120,6 +120,38 @@ Gemessen auf jeep-pi, 1024×600, Navigationsstil, Frontend-Dienst dafür gestopp
 **Speicher der ganzen App mit Karte: 224–285 MB RSS** (heute ~400 MB mit flutter_map).
 Keine Übergabefehler. Bei stehender Karte werden keine Bilder erzeugt.
 
+## WSL: EGLImage-Layer statt dma-buf (Weg A, 01.12. abends)
+
+In der WSL gibt es keine dma-bufs für die GPU (`/dev/dri` ist `faux_driver`, die GPU hängt an
+`/dev/dxg`); MapLibres dma-buf-Ring scheitert dort mit jedem Mesa-Treiber. Plugin und Shell
+laufen aber im selben Prozess, und ivi-homescreen nimmt dafür **EGLImage-Layer** an
+(`IHS_PV_KIND_TEXTURE_EGL_IMAGE`, ab ABI 1.16, unter wayland-egl mit `BUILD_COMPOSITOR=ON`:
+`kinds` 0xd/0xf).
+
+- Das Plugin wählt den Weg selbst: kein gbm-Gerät, aber `TEXTURE_EGL_IMAGE` und
+  `ihs_pv_submit_layers` vorhanden → eigener EGL-Kontext in der Share-Group der Shell, Ring
+  aus 4 GL-Texturen mit je einem EGLImage, MapLibre rendert per
+  `attach_open_gl_borrowed_texture` (geteilter Kontext, `CALLER_GRAPHICS_THREAD`,
+  `service_driver_work` auf `driver_work_wake`) hinein, jedes Bild geht als Bild-Layer an
+  die Shell. `MLV_MODE=egl` erzwingt den Weg auch mit gbm.
+- GL-Texturen stehen auf dem Kopf (Ursprung unten links): Der Layer bekommt
+  `IHS_TRANSFORM_FLIPPED_180`, `MLV_TRANSFORM` überschreibt das.
+- Shell und App für x86: `emb cross . --build --backend wayland-egl --app <app> --mode release
+  -D BUILD_COMPOSITOR=ON -D DISABLE_PLUGINS=ON` (ohne `--target` = Host), Start
+  `LD_LIBRARY_PATH=$PWD/lib ./homescreen -b $PWD -w 1024 --height 600`.
+  `ihs_export.h` liegt im Bauordner unter `build-wayland-egl/shared/include/ihs/`.
+
+Gemessen unter WSLg (DELEWS004, Shell rendert mit llvmpipe, einfacher Stil, 1024×600):
+
+| Fahrt | angezeigt Bilder/s |
+|---|---|
+| Frankfurt z14 Ost | 13–19 |
+| Frankfurt z16 Nord | 26–31 |
+| Hessen z8 Ost | 22–23 |
+
+RSS 256–310 MB, keine Übergabefehler. Bild: Share
+`anhaenge/maplibre-probe-2026-12-01/wsl-eglimage/wsl-karte.png`.
+
 ## Nicht geprüft (Stufe 2)
 
 - Anzeige im echten Frontend als `ihs_pv`-Platform-View (dma-buf, Vorlage video_grabber),

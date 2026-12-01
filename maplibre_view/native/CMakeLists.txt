@@ -19,6 +19,7 @@ endif ()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0 gobject-2.0 gio-2.0)
 pkg_check_modules(GBM REQUIRED IMPORTED_TARGET gbm)
+pkg_check_modules(GL REQUIRED IMPORTED_TARGET egl glesv2)
 find_package(Threads REQUIRED)
 
 add_library(maplibre_view SHARED src/maplibre_view.cc)
@@ -30,4 +31,4 @@ target_include_directories(maplibre_view PRIVATE
 target_link_libraries(maplibre_view PRIVATE
                       ${IHS_SHARED_LIB}
                       ${MLN_DIR}/lib/libmaplibre-native-ffi-gobject-0.so.0
-                      PkgConfig::GLIB PkgConfig::GBM Threads::Threads)
+                      PkgConfig::GLIB PkgConfig::GBM PkgConfig::GL Threads::Threads)

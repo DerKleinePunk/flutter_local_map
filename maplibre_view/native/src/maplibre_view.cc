@@ -8,9 +8,18 @@
 // itself (EGL, ARGB8888 linear); every finished frame goes to the shell with
 // ihs_pv_submit, which scans it out on a KMS plane or draws it as a texture.
 //
+// Without a gbm device (wayland-egl, e.g. WSLg) the view takes a second path
+// when the shell samples image layers (IHS_PV_KIND_TEXTURE_EGL_IMAGE): MapLibre
+// renders into a ring of GL textures in a context shared with the shell, and
+// each frame goes to the shell as an EGLImage layer (ihs_pv_submit_layers).
+// No dma-buf, no gbm, no copy.
+//
 // Dart loads the library, calls mlv_register() and drives the camera with the
 // mlv_* functions below. All of them only post work to the view's thread.
 
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
 #include <gbm.h>
 #include <glib.h>
 #include <poll.h>
@@ -87,6 +96,15 @@ Config ParseConfig(const uint8_t* data, size_t size) {
   return c;
 }
 
+enum class Mode { kDmaBuf, kEglImage };
+
+// The shell's EGL objects (for Mode::kEglImage), read on the platform thread.
+struct EglShare {
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLConfig config = nullptr;
+  EGLContext context = EGL_NO_CONTEXT;
+};
+
 struct Stats {
   std::atomic<uint64_t> demanded{0};
   std::atomic<uint64_t> submitted{0};
@@ -103,9 +121,9 @@ void LogError(int32_t id, const char* what, GError* err) {
 class MapView {
  public:
   MapView(int32_t id, IhsPlatformView* view, uint32_t width, uint32_t height,
-          Config config)
+          Config config, Mode mode, EglShare egl)
       : id_(id), view_(view), width_(width), height_(height),
-        config_(std::move(config)) {}
+        config_(std::move(config)), mode_(mode), egl_(egl) {}
 
   ~MapView() { Stop(); }
 
@@ -134,6 +152,7 @@ class MapView {
   }
 
   void SetSuspended(bool s) { suspended_.store(s); }
+  void SetTransform(uint32_t t) { transform_ = t; }
   void OnPresented() { stats_.presented.fetch_add(1); }
   Stats& stats() { return stats_; }
   int32_t id() const { return id_; }
@@ -223,6 +242,11 @@ class MapView {
     g_object_unref(mopts);
     if (!map_) return LogError(id_, "map", err);
 
+    if (mode_ == Mode::kEglImage) {
+      if (!AttachEglTextures()) return;
+      FinishSetup();
+      return;
+    }
     MaplibreNativeFfiDmaBufRingDescriptor* ring = maplibre_native_ffi_dma_buf_ring_descriptor_new();
     MaplibreNativeFfiLogicalSize size{width_, height_};
     maplibre_native_ffi_dma_buf_ring_descriptor_set_logical_size(ring, &size);
@@ -231,14 +255,7 @@ class MapView {
         {kFourccArgb8888, kModLinear}, {kFourccXrgb8888, kModLinear}};
     maplibre_native_ffi_dma_buf_ring_descriptor_set_formats(ring, formats, 2);
 
-    redraw_wake_ = maplibre_native_ffi_wake_new();
-    maplibre_native_ffi_wake_set_callback(
-        redraw_wake_, [](gpointer self) { static_cast<MapView*>(self)->OnRedraw(); },
-        this, nullptr);
-    frame_wake_ = maplibre_native_ffi_wake_new();
-    maplibre_native_ffi_wake_set_callback(
-        frame_wake_, [](gpointer self) { static_cast<MapView*>(self)->OnFrame(); },
-        this, nullptr);
+    MakeWakes();
     MaplibreNativeFfiRenderSessionAttachOptions* aopts =
         maplibre_native_ffi_render_session_attach_options_new();
     maplibre_native_ffi_render_session_attach_options_set_driver(
@@ -249,13 +266,188 @@ class MapView {
     g_object_unref(aopts);
     g_object_unref(ring);
     if (!session_) return LogError(id_, "attach dma-buf ring", err);
+    FinishSetup();
+  }
 
+  void FinishSetup() {
     if (!config_.style.empty()) {
       maplibre_native_ffi_map_set_style_url_async(map_, config_.style.c_str(), nullptr, nullptr);
     }
     Camera(config_.lat, config_.lon, config_.zoom, NAN, NAN, 0);
-    std::fprintf(stderr, "[maplibre_view] view %d: %ux%u, style %s\n", id_,
-                 width_, height_, config_.style.c_str());
+    std::fprintf(stderr, "[maplibre_view] view %d: %ux%u, %s, style %s\n", id_,
+                 width_, height_, mode_ == Mode::kEglImage ? "EGLImage" : "dma-buf",
+                 config_.style.c_str());
+  }
+
+  void MakeWakes() {
+    redraw_wake_ = maplibre_native_ffi_wake_new();
+    maplibre_native_ffi_wake_set_callback(
+        redraw_wake_, [](gpointer self) { static_cast<MapView*>(self)->OnRedraw(); },
+        this, nullptr);
+    frame_wake_ = maplibre_native_ffi_wake_new();
+    maplibre_native_ffi_wake_set_callback(
+        frame_wake_, [](gpointer self) { static_cast<MapView*>(self)->OnFrame(); },
+        this, nullptr);
+  }
+
+  // Mode::kEglImage: own context in the shell's share group, a ring of GL
+  // textures with an EGLImage each, MapLibre rendering into the textures on
+  // this thread (CALLER_GRAPHICS_THREAD, serviced on driver_work_wake).
+  bool AttachEglTextures() {
+    auto create_image = reinterpret_cast<PFNEGLCREATEIMAGEKHRPROC>(
+        eglGetProcAddress("eglCreateImageKHR"));
+    if (create_image == nullptr) {
+      std::fprintf(stderr, "[maplibre_view] view %d: no eglCreateImageKHR\n", id_);
+      return false;
+    }
+    EGLint version = 2;
+    eglQueryContext(egl_.display, egl_.context, EGL_CONTEXT_CLIENT_VERSION, &version);
+    eglBindAPI(EGL_OPENGL_ES_API);
+    const EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, version, EGL_NONE};
+    own_ctx_ = eglCreateContext(egl_.display, egl_.config, egl_.context, ctx_attrs);
+    if (own_ctx_ == EGL_NO_CONTEXT) {
+      std::fprintf(stderr, "[maplibre_view] view %d: eglCreateContext %#x\n", id_, eglGetError());
+      return false;
+    }
+    if (!eglMakeCurrent(egl_.display, EGL_NO_SURFACE, EGL_NO_SURFACE, own_ctx_)) {
+      const EGLint pb_attrs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+      own_surface_ = eglCreatePbufferSurface(egl_.display, egl_.config, pb_attrs);
+      if (own_surface_ == EGL_NO_SURFACE ||
+          !eglMakeCurrent(egl_.display, own_surface_, own_surface_, own_ctx_)) {
+        std::fprintf(stderr, "[maplibre_view] view %d: eglMakeCurrent %#x\n", id_, eglGetError());
+        return false;
+      }
+    }
+    glGenTextures(kRingSize, textures_);
+    MaplibreNativeFfiOpenGlBorrowedTexture ring[kRingSize];
+    for (uint32_t i = 0; i < kRingSize; ++i) {
+      glBindTexture(GL_TEXTURE_2D, textures_[i]);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, static_cast<GLsizei>(width_),
+                   static_cast<GLsizei>(height_), 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      const EGLint img_attrs[] = {EGL_GL_TEXTURE_LEVEL_KHR, 0, EGL_NONE};
+      images_[i] = create_image(egl_.display, own_ctx_, EGL_GL_TEXTURE_2D_KHR,
+                                reinterpret_cast<EGLClientBuffer>(static_cast<uintptr_t>(textures_[i])),
+                                img_attrs);
+      if (images_[i] == EGL_NO_IMAGE_KHR) {
+        std::fprintf(stderr, "[maplibre_view] view %d: eglCreateImageKHR %#x\n", id_, eglGetError());
+        return false;
+      }
+      ring[i].texture = textures_[i];
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glFinish();
+    eglMakeCurrent(egl_.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+
+    MaplibreNativeFfiEglContextDescriptor* egl = maplibre_native_ffi_egl_context_descriptor_new();
+    maplibre_native_ffi_egl_context_descriptor_set_display(egl, egl_.display);
+    maplibre_native_ffi_egl_context_descriptor_set_config(egl, egl_.config);
+    maplibre_native_ffi_egl_context_descriptor_set_share_context(egl, own_ctx_);
+    MaplibreNativeFfiOpenGlContextDescriptorData* data =
+        maplibre_native_ffi_open_gl_context_descriptor_data_new_egl(egl);
+    MaplibreNativeFfiOpenGlContextDescriptor* ctx = maplibre_native_ffi_open_gl_context_descriptor_new();
+    maplibre_native_ffi_open_gl_context_descriptor_set_ownership(
+        ctx, MAPLIBRE_NATIVE_FFI_OPEN_GL_CONTEXT_OWNERSHIP_SHARED);
+    maplibre_native_ffi_open_gl_context_descriptor_set_data(ctx, data);
+    MaplibreNativeFfiOpenGlBorrowedTextureDescriptor* desc =
+        maplibre_native_ffi_open_gl_borrowed_texture_descriptor_new();
+    MaplibreNativeFfiLogicalSize size{width_, height_};
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_logical_size(desc, &size);
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_physical_width(desc, width_);
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_physical_height(desc, height_);
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_context(desc, ctx);
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_textures(desc, ring, kRingSize);
+    maplibre_native_ffi_open_gl_borrowed_texture_descriptor_set_target(desc, GL_TEXTURE_2D);
+
+    MakeWakes();
+    driver_wake_ = maplibre_native_ffi_wake_new();
+    maplibre_native_ffi_wake_set_callback(
+        driver_wake_, [](gpointer self) { static_cast<MapView*>(self)->ServiceDriver(); },
+        this, nullptr);
+    MaplibreNativeFfiRenderSessionAttachOptions* aopts =
+        maplibre_native_ffi_render_session_attach_options_new();
+    maplibre_native_ffi_render_session_attach_options_set_driver(
+        aopts, MAPLIBRE_NATIVE_FFI_RENDER_DRIVER_CALLER_GRAPHICS_THREAD);
+    maplibre_native_ffi_render_session_attach_options_set_redraw_wake(aopts, redraw_wake_);
+    maplibre_native_ffi_render_session_attach_options_set_frame_wake(aopts, frame_wake_);
+    maplibre_native_ffi_render_session_attach_options_set_driver_work_wake(aopts, driver_wake_);
+    maplibre_native_ffi_render_session_attach_options_set_producer_sync_kinds(
+        aopts, MAPLIBRE_NATIVE_FFI_GPU_SYNC_KIND_FLAG_CPU_COMPLETE);
+    GError* err = nullptr;
+    session_ = maplibre_native_ffi_map_attach_open_gl_borrowed_texture(map_, desc, aopts, &err);
+    g_object_unref(aopts);
+    g_object_unref(desc);
+    g_object_unref(ctx);
+    maplibre_native_ffi_open_gl_context_descriptor_data_free(data);
+    g_object_unref(egl);
+    if (!session_) {
+      LogError(id_, "attach GL textures", err);
+      return false;
+    }
+    ServiceDriver();
+    return true;
+  }
+
+  void ServiceDriver() {
+    if (!session_) return;
+    GError* err = nullptr;
+    if (!maplibre_native_ffi_render_session_service_driver_work(session_, &err) && err) {
+      if (driver_errors_++ == 0) LogError(id_, "service driver work", err);
+      else g_error_free(err);
+    }
+  }
+
+  void SubmitImage(MaplibreNativeFfiAcquiredFrame* frame) {
+    GError* err = nullptr;
+    MaplibreNativeFfiOpenGlTextureFrame* tf =
+        maplibre_native_ffi_acquired_frame_get_open_gl_texture(frame, &err);
+    if (tf == nullptr) {
+      LogError(id_, "get GL texture", err);
+      ReleaseFrame(frame);
+      return;
+    }
+    const uint32_t slot = tf->slot;
+    const uint32_t w = tf->width;
+    const uint32_t h = tf->height;
+    maplibre_native_ffi_open_gl_texture_frame_free(tf);
+    if (slot >= kRingSize) {
+      ReleaseFrame(frame);
+      return;
+    }
+    IhsImage img{};
+    img.struct_size = sizeof(img);
+    img.egl_image = images_[slot];
+    img.width = w;
+    img.height = h;
+    img.buffer_id = slot;
+    IhsLayer layer{};
+    layer.struct_size = sizeof(layer);
+    layer.frame = nullptr;
+    layer.acquire_fence_fd = -1;
+    layer.layer_id = 1;
+    layer.transform = transform_;
+    layer.opaque = 1;
+    layer.image = &img;
+    int release = -1;
+    if (!format_logged_) {
+      format_logged_ = true;
+      std::fprintf(stderr, "[maplibre_view] view %d: EGLImage frame %ux%u slot %u\n",
+                   id_, w, h, slot);
+    }
+    const int rc = ihs_pv_submit_layers(view_, &layer, 1, 0, &release);
+    if (rc != IHS_PV_OK) {
+      if (stats_.submit_errors.fetch_add(1) == 0) {
+        std::fprintf(stderr, "[maplibre_view] view %d: submit_layers failed %d\n", id_, rc);
+      }
+      if (release >= 0) ::close(release);
+      ReleaseFrame(frame);
+      return;
+    }
+    stats_.submitted.fetch_add(1);
+    Hold(frame, release);
   }
 
   void OnRedraw() {
@@ -310,7 +502,11 @@ class MapView {
       if (err) LogError(id_, "acquire", err);
       return;
     }
-    Submit(frame);
+    if (mode_ == Mode::kEglImage) {
+      SubmitImage(frame);
+    } else {
+      Submit(frame);
+    }
   }
 
   void Submit(MaplibreNativeFfiAcquiredFrame* frame) {
@@ -367,6 +563,10 @@ class MapView {
       return;
     }
     stats_.submitted.fetch_add(1);
+    Hold(frame, release);
+  }
+
+  void Hold(MaplibreNativeFfiAcquiredFrame* frame, int release) {
     held_.push_back({frame, release});
     while (held_.size() > kMaxHeld) {
       Held h = held_.front();
@@ -411,6 +611,21 @@ class MapView {
     if (runtime_) { g_object_unref(runtime_); runtime_ = nullptr; }
     if (redraw_wake_) { g_object_unref(redraw_wake_); redraw_wake_ = nullptr; }
     if (frame_wake_) { g_object_unref(frame_wake_); frame_wake_ = nullptr; }
+    if (driver_wake_) { g_object_unref(driver_wake_); driver_wake_ = nullptr; }
+    if (own_ctx_ != EGL_NO_CONTEXT) {
+      auto destroy_image = reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
+          eglGetProcAddress("eglDestroyImageKHR"));
+      if (eglMakeCurrent(egl_.display, own_surface_, own_surface_, own_ctx_)) {
+        for (uint32_t i = 0; i < kRingSize; ++i) {
+          if (images_[i] != EGL_NO_IMAGE_KHR && destroy_image) destroy_image(egl_.display, images_[i]);
+        }
+        glDeleteTextures(kRingSize, textures_);
+        eglMakeCurrent(egl_.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+      }
+      if (own_surface_ != EGL_NO_SURFACE) eglDestroySurface(egl_.display, own_surface_);
+      eglDestroyContext(egl_.display, own_ctx_);
+      own_ctx_ = EGL_NO_CONTEXT;
+    }
     g_main_loop_quit(loop_);
   }
 
@@ -424,6 +639,16 @@ class MapView {
   const uint32_t width_;
   const uint32_t height_;
   const Config config_;
+  const Mode mode_;
+  const EglShare egl_;
+  EGLContext own_ctx_ = EGL_NO_CONTEXT;
+  EGLSurface own_surface_ = EGL_NO_SURFACE;
+  GLuint textures_[kRingSize] = {};
+  EGLImageKHR images_[kRingSize] = {EGL_NO_IMAGE_KHR, EGL_NO_IMAGE_KHR, EGL_NO_IMAGE_KHR,
+                                    EGL_NO_IMAGE_KHR};
+  MaplibreNativeFfiWake* driver_wake_ = nullptr;
+  uint32_t transform_ = 0;
+  int driver_errors_ = 0;
   std::thread thread_;
   std::mutex ready_mutex_;
   std::condition_variable ready_cv_;
@@ -478,11 +703,28 @@ int Factory(const IhsPvCreateInfo* info, void* /*factory_user_data*/,
             void** out_user_data) {
   IhsEglContext egl{};
   egl.struct_size = sizeof(egl);
-  if (ihs_pv_egl_context(&egl) != IHS_PV_OK || egl.gbm_device == nullptr) {
-    std::fprintf(stderr,
-                 "[maplibre_view] need the drm-kms-egl backend (gbm device)\n");
+  if (ihs_pv_egl_context(&egl) != IHS_PV_OK) {
+    std::fprintf(stderr, "[maplibre_view] need an EGL backend\n");
     return IHS_PV_ERR_UNSUPPORTED;
   }
+  IhsPvCapabilities caps{};
+  caps.struct_size = sizeof(caps);
+  ihs_pv_query_capabilities(&caps);
+  Mode mode = Mode::kDmaBuf;
+  const char* force = std::getenv("MLV_MODE");  // NOLINT(concurrency-mt-unsafe)
+  if (egl.gbm_device == nullptr || (force && std::string(force) == "egl")) {
+    if ((caps.kinds & IHS_PV_KIND_TEXTURE_EGL_IMAGE) == 0 || ihs_pv_submit_layers == nullptr) {
+      std::fprintf(stderr,
+                   "[maplibre_view] no gbm device and no EGLImage layers (kinds %#x, "
+                   "backend %s)\n",
+                   caps.kinds, caps.backend_key ? caps.backend_key : "?");
+      return IHS_PV_ERR_UNSUPPORTED;
+    }
+    mode = Mode::kEglImage;
+  }
+  std::fprintf(stderr, "[maplibre_view] backend %s kinds %#x gbm %s -> %s\n",
+               caps.backend_key ? caps.backend_key : "?", caps.kinds,
+               egl.gbm_device ? "yes" : "no", mode == Mode::kEglImage ? "EGLImage" : "dma-buf");
   static const IhsFormatModifier kFormats[] = {
       {kFourccArgb8888, 0, kModLinear}, {kFourccXrgb8888, 0, kModLinear}};
   IhsPvRequirements req{};
@@ -506,8 +748,17 @@ int Factory(const IhsPvCreateInfo* info, void* /*factory_user_data*/,
   }
   const auto w = static_cast<uint32_t>(info->width > 1 ? info->width : 1024);
   const auto h = static_cast<uint32_t>(info->height > 1 ? info->height : 600);
+  EglShare share{static_cast<EGLDisplay>(egl.egl_display),
+                 static_cast<EGLConfig>(egl.egl_config),
+                 static_cast<EGLContext>(egl.egl_context)};
   auto* v = new MapView(info->id, view, w, h,
-                        ParseConfig(info->params, info->params_size));
+                        ParseConfig(info->params, info->params_size), mode, share);
+  // GL textures have their origin at the bottom left: show them flipped
+  // vertically (IHS_TRANSFORM_FLIPPED_180). MLV_TRANSFORM overrides it.
+  if (mode == Mode::kEglImage) v->SetTransform(IHS_TRANSFORM_FLIPPED_180);
+  if (const char* t = std::getenv("MLV_TRANSFORM")) {  // NOLINT(concurrency-mt-unsafe)
+    v->SetTransform(static_cast<uint32_t>(std::atoi(t)));
+  }
   out_callbacks->struct_size = sizeof(*out_callbacks);
   out_callbacks->dispose = &OnDispose;
   out_callbacks->set_suspended = &OnSuspended;
