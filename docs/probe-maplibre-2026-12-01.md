@@ -67,6 +67,31 @@ Bilder und Rohdaten: Share `anhaenge/maplibre-probe-2026-12-01/`.
 - Darstellung: gleicher Stil, Beschriftung, Höhenlinien und Gewässer sind da.
   Schriften brauchen einen Glyphen-Ordner (1,4 MB für Latein).
 
+## Dauerbetrieb mit dma-buf-Ring (Stufe 2, Vorlauf)
+
+[probe_ring.py](../scripts/maplibre_probe/probe_ring.py): Karte im Modus CONTINUOUS,
+MapLibre rendert in einen eigenen Ring aus drei dma-bufs (**ARGB8888, linear**, eine
+Ebene; genau das, was `ihs_pv_submit` später bekommt). Bilder werden angefordert,
+sobald MapLibre „neues zu zeichnen“ meldet (`redraw_wake`), und abgeholt, sobald
+eines fertig ist (`frame_wake`). Gemessen während einer 6-s-Kamerafahrt (EASE).
+Frankfurt z14: 0,08° nach Osten = ~1860 px, deutlich schneller als jede Fahrt im Auto.
+
+**jeep-pi hat 1024×600** (Waveshare-Display), nicht 1920×1080. Bei 1024×600:
+
+| Fahrt | Navigation: Bilder/s, Abstand Median/p95 | einfach: Bilder/s, Abstand Median/p95 |
+|---|---|---|
+| Frankfurt z14 Ost | 20,8 / 47 / 83 ms | 63,3 / 15 / 22 ms |
+| Frankfurt z16 Nord | 37,7 / 26 / 42 ms | 107 / 9 / 11 ms |
+| Hessen z8 Ost | 64,8 / 16 / 18 ms | 59,3 / 16 / 20 ms |
+
+Laden kalt bei 1024×600 (Navigation): Frankfurt z14 0,57 s, Kassel 0,14 s, Hessen z8 0,35 s.
+Speicher 130–235 MB.
+
+Die Bildrate hängt an der Pixelzahl (Navigation, Frankfurt z14: 9 Bilder/s bei
+1920×1080, 15 bei 1280×720, 22 bei 960×540): Der Engpass ist die Füllrate von v3d,
+nicht die CPU. Der Navigationsstil (24 Ebenen, Höhenlinien) kostet in der Stadt
+bei z14 etwa das Dreifache des einfachen Stils.
+
 ## Nicht geprüft (Stufe 2)
 
 - Anzeige im echten Frontend als `ihs_pv`-Platform-View (dma-buf, Vorlage video_grabber),
