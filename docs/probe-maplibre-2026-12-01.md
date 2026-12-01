@@ -152,6 +152,11 @@ Gemessen unter WSLg (DELEWS004, Shell rendert mit llvmpipe, einfacher Stil, 1024
 RSS 256–310 MB, keine Übergabefehler. Bild: Share
 `anhaenge/maplibre-probe-2026-12-01/wsl-eglimage/wsl-karte.png`.
 
+Gegenprobe auf jeep-pi mit `MLV_MODE=egl` (drm-kms-egl, Shell meldet `kinds 0xf`, Navigationsstil,
+1024×600): **z14 19–21, z16 29–36, z8 54–60 Bilder/s angezeigt**, RSS 194–286 MB, keine Fehler,
+Bild richtig herum (`platform-view/shot-egl.png`). Etwas schneller als der dma-buf-Weg
+(17–19 / 27–31 / 40–53): Die Bilder werden im Compositor gezeichnet statt importiert.
+
 ## Nicht geprüft (Stufe 2)
 
 - Anzeige im echten Frontend als `ihs_pv`-Platform-View (dma-buf, Vorlage video_grabber),
