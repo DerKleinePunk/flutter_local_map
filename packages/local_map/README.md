@@ -418,6 +418,8 @@ deutschen Texte; für weitere Sprachen eigene Instanzen übergeben.
 | `labelRotationStep` | `0` | Beschriftung der Raster-Kacheln für die auf so viele Grad gerundete Kartendrehung rendern, damit sie bei Karte in Fahrtrichtung nicht auf dem Kopf steht; `0` = aus, `45` auf dem Pi gemessen |
 | `attributionText` / `attributionAlignment` / `attributionPadding` | `© OpenMapTiles © OpenStreetMap contributors` / rechts unten / `4` | Quellenangabe, immer ausgeschrieben auf der Karte (`MapAttribution`); deutsch `MapConfig.defaultAttributionGerman`. Ecke und Abstand so wählen, dass keine eigenen Bedienelemente darüber liegen – OpenStreetMap und OpenMapTiles (CC-BY 4.0, gilt für Kacheln nach dem OpenMapTiles-Schema) verlangen den Hinweis sichtbar. Nur-OSM-Text: `MapConfig.osmAttribution(German)` |
 | `memoryTileCacheMaxSize` / `memoryTileDataCacheMaxSize` / `textCacheMaxSize` / `vectorConcurrency` / `vectorLayerMode` | `null` | Speicher- und Thread-Budget von `vector_map_tiles`; `null` = dessen Vorgabe |
+| `renderer` | `MapRenderer.flutterMap` | Womit die Grundkarte gezeichnet wird: `flutterMap`, `maplibre` oder `auto`; siehe [MapLibre](#maplibre-schalter) |
+| `maplibreGlyphs` | `null` | Glyphen-URL für die Beschriftung bei MapLibre (`file:///…/{fontstack}/{range}.pbf`); `null` = was im Stil steht |
 
 `MapConfig.defaults` ist ein `MapConfig()` ohne Ortsbezug. `MapConfig.hessen`
 liefert das Setup der Demo-App: Start bei Alsfeld, Kamera-Begrenzung auf
@@ -492,6 +494,47 @@ Im Style wird die Quelle markiert, damit sie nie aus der Hauptkarte kommt:
   DACH-Raum, für eine Seite mit Quellen und Lizenzen.
 - **Gemessen auf dem Pi 4** (Vogelsberg, Fahrt bei z14 mit allen Linien):
   kein messbarer Unterschied beim Ruckeln, etwa +30 MB Speicher.
+
+## MapLibre (Schalter)
+
+Statt mit flutter_map kann `MapView` die Grundkarte mit
+[MapLibre Native](https://github.com/maplibre/maplibre-native) zeichnen, als
+Platform View von ivi-homescreen ([ihs_maplibre_view](https://github.com/DerKleinePunk/ihs_maplibre_view)).
+Auf dem Pi 4 lädt Frankfurt z14 damit in 0,6 s statt rund 9 s, die Fahrt läuft
+mit 17–20 (z14) bis 60 (z8) Bildern/s, die ganze App braucht 200–290 MB.
+
+```dart
+MapConfig(
+  renderer: MapRenderer.maplibre,   // oder auto; Standard bleibt flutterMap
+  maplibreGlyphs: 'file:///opt/carnine/glyphs/{fontstack}/{range}.pbf',
+)
+```
+
+- **Voraussetzungen:** ivi-homescreen 3.0 mit Platform Views (drm-kms-egl,
+  oder wayland-egl mit `BUILD_COMPOSITOR=ON`), im `lib/` des Bundles
+  `libmaplibre_view.so`, `libmaplibre-native-ffi-gobject-0.so.0` und
+  `libmaplibre-native-c.so` (siehe README des Plugins), dazu Glyphen.
+  Die Stile nennen keine Schrift; MapLibre fragt dann nach dem Schriftstapel
+  `Open Sans Regular,Arial Unicode MS Regular`.
+- **Rückfall:** Fehlt die Bibliothek, lehnt die Shell den View ab oder lädt
+  der Stil nicht, zeichnet `MapView` mit flutter_map weiter (Log:
+  `MapLibre failed, falling back to flutter_map`). `auto` verhält sich so wie
+  `maplibre`; der Unterschied kommt mit der Auswahl in den Optionen.
+- **Gleich wie bei flutter_map:** Stil aus `vectorStyleAssets`
+  (`initialVectorStyleIndex`), Kacheln aus `mbtilesPath`, Zusatzquellen
+  (`extraVectorSources`, fehlende Dateien bleiben weg), Route, Verkehr, Start,
+  Ziel, Hervorhebung, Positionspfeil, Folgen mit `followZoom`, Kurs oben mit
+  `navigationAnchor`, Routenübersicht mit `overviewPadding`, Suchtreffer,
+  Zoomknöpfe; Wischen beendet das Folgen.
+- **Anders:** Der Stilwechsel (`cycleVectorStyle`) tut bei MapLibre noch
+  nichts. Beschriftungen dreht MapLibre selbst richtig herum. Ohne Wirkung sind
+  die Felder nur für vector_map_tiles: `labelRotationStep`,
+  `rasterTilesPerFrame`, `prefetchAheadSeconds`, `panBuffer`,
+  `rasterTileScale`, die Cache-Größen, `vectorConcurrency`, `vectorLayerMode`.
+- **Seitenwechsel:** Die native Karte bleibt beim Abbau des Widgets 5 min
+  geparkt und wird vom nächsten `MapView` übernommen, mit Kacheln und Kamera;
+  auf jeep-pi 500 Wechsel ohne Zuwachs bei Speicher und Dateien.
+- **Demo-App:** `LOCAL_MAP_RENDERER=maplibre`, `LOCAL_MAP_GLYPHS=<URL>`.
 
 ## Geocoding
 
