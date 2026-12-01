@@ -46,6 +46,12 @@ alle Rechner), den dma-buf-Weg behalten (KMS-Plane, falls die Shell sie später 
   - Abfrage vor dem Anlegen: `mlv_probe()` meldet, ob der View hier überhaupt geht
     (EGL-Backend, `TEXTURE_EGL_IMAGE` oder gbm), damit Dart vorher entscheiden kann;
   - Projektion für Marker (Breite/Länge ↔ Bildpunkt) über MapLibre;
+  - **Engine lebt länger als der View** (Hinweis carnine2): Das Frontend baut immer nur eine
+    Seite; der Karten-View wird bei jedem Seitenwechsel und jedem Rückwärtsgang (Kamera)
+    abgebaut und neu angelegt. Laufzeit, Karte, geladener Stil, Kamera, Route und Kachel-Cache
+    bleiben deshalb im Plugin bestehen, nur die Render-Session hängt am View (abbauen beim
+    `dispose`, neu anhängen beim nächsten `create`). So ist die Karte nach dem Zurückwechseln
+    sofort da;
   - native Tests (Parser, Moduswahl) wie bei video_grabber.
 - `lib/`: FFI-Anbindung (`MlvApi`), hinter einer Schnittstelle, damit Tests ohne Bibliothek laufen.
 - Bau: Pi mit der emb-Toolchain (cross) oder direkt auf dem Pi, x86 für WSL. MapLibre kommt als
@@ -113,8 +119,12 @@ Platform View hinken bei Kamerafahrten um ein Bild nach.
    Paket (ICU, libuv, LLVM libc++, FastPFOR, MLT/Apache) ins Lizenzpaket (Karte „Lizenzen“).
 4. **WSL:** `run_wsl.sh` mit `BUILD_COMPOSITOR=ON` bauen, sonst gibt es dort keine Platform Views
    (dann greift der Rückfall flutter_map).
-5. **Kamera und Karte gleichzeitig:** beide Platform Views; prüfen, ob der Wechsel zwischen
-   Karten- und Kameraseite sauber auf- und abbaut.
+5. **Kamera und Karte:** nie gleichzeitig (das Dashboard baut immer nur eine Seite), aber
+   häufiger Wechsel – siehe „Engine lebt länger als der View“ und Wechseltest.
+6. carnine2 übernimmt Bundle, SBOM, Abhängigkeiten im Paket und `run_wsl.sh` (zugesagt 01.12.).
+7. Vulkan in der WSL: Mit `wayland-vulkan` nimmt die Shell keine EGLImage-Layer an; VkImage-Layer
+   gibt es nur in neuerem ivi-homescreen (nicht 92c2353a). Nicht verfolgen, solange OpenGL auf
+   der GPU läuft.
 
 ## Schritte und Aufwand (flutter-local-map)
 
@@ -141,6 +151,9 @@ wenn Dauertest und Bildvergleich bestanden sind.
 - Unit-Tests für Moduswahl, Stil-Umschreiben, GeoJSON der Route und des Verkehrs.
 - Native Tests im Plugin.
 - Gerät: jeep-pi (beide Ausgabewege), WSL, Bench wie `lib/map_bench.dart`, Dauertest.
+- **Wechseltest:** Karte ↔ Kamera bzw. andere Seite und Rückwärtsgang viele Male hintereinander
+  (z. B. 500×): keine Lecks (RSS, Dateideskriptoren), Karte nach dem Zurückwechseln sofort da,
+  keine Abstürze beim Abbau mitten in einem Bild.
 
 ## Risiken
 
