@@ -106,4 +106,24 @@ void main() {
     final mid = (42 * px + 42) * 4;
     expect(rgba.sublist(mid, mid + 4), [255, 255, 255, 255]);
   });
+
+  testWidgets('MapLibreRenderer shows the attribution from the config', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapLibreRenderer(
+          mbtilesPath: '/nonexistent.mbtiles',
+          config: MapConfig(attributionText: '© Test OSM'),
+          controller: null,
+          layerStyle: const MapLayerStyle(),
+          navigationAnchor: 0.72,
+          followAnimation: Duration.zero,
+          onFailed: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('© Test OSM'), findsOneWidget);
+  });
 }

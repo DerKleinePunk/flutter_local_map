@@ -144,4 +144,135 @@ void main() {
       '#d32f2f',
     );
   });
+
+  group('zoom shift', () {
+    test('moves minzoom/maxzoom and zoom stops, leaves other numbers', () {
+      final s = buildMaplibreStyle(
+        {
+          'version': 8,
+          'sources': {
+            'openmaptiles': {'type': 'vector'},
+          },
+          'layers': [
+            {
+              'id': 'a',
+              'type': 'line',
+              'source': 'openmaptiles',
+              'minzoom': 11,
+              'maxzoom': 15.5,
+              'filter': [
+                '>=',
+                ['zoom'],
+                12,
+              ],
+              'paint': {
+                'line-width': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  10,
+                  1,
+                  16,
+                  4,
+                ],
+                'line-opacity': [
+                  'step',
+                  ['zoom'],
+                  0.2,
+                  13,
+                  1,
+                ],
+                'line-color': [
+                  'interpolate',
+                  ['linear'],
+                  ['get', 'x'],
+                  10,
+                  1,
+                  20,
+                  2,
+                ],
+                'line-gap-width': {
+                  'stops': [
+                    [12, 0],
+                    [14, 2],
+                  ],
+                },
+                'line-blur': {
+                  'property': 'rank',
+                  'stops': [
+                    [
+                      {'zoom': 12, 'value': 1},
+                      0,
+                    ],
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        mbtilesPath: '/m',
+        overlay: _overlay,
+        zoomShift: maplibreZoomOffset,
+      );
+      final a = (s['layers'] as List).first as Map;
+      expect(a['minzoom'], 10);
+      expect(a['maxzoom'], 14.5);
+      final paint = a['paint'] as Map;
+      expect(paint['line-width'], [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        9,
+        1,
+        15,
+        4,
+      ]);
+      expect(paint['line-opacity'], [
+        'step',
+        ['zoom'],
+        0.2,
+        12,
+        1,
+      ]);
+      expect(paint['line-color'], [
+        'interpolate',
+        ['linear'],
+        ['get', 'x'],
+        10,
+        1,
+        20,
+        2,
+      ]);
+      expect(paint['line-gap-width'], {
+        'stops': [
+          [11, 0],
+          [13, 2],
+        ],
+      });
+      expect(((paint['line-blur'] as Map)['stops'] as List).first, [
+        {'zoom': 11, 'value': 1},
+        0,
+      ]);
+      // A comparison with ['zoom'] in a filter is no stop list.
+      expect(a['filter'], [
+        '>=',
+        ['zoom'],
+        12,
+      ]);
+    });
+
+    test('no shift leaves the layer as it is', () {
+      final l = {'id': 'x', 'type': 'background', 'minzoom': 3};
+      final s = buildMaplibreStyle(
+        {
+          'version': 8,
+          'sources': <String, Object>{},
+          'layers': [l],
+        },
+        mbtilesPath: '/m',
+        overlay: _overlay,
+      );
+      expect((s['layers'] as List).first, l);
+    });
+  });
 }

@@ -15,6 +15,7 @@ import '../controller/local_map_controller.dart';
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
 import '../services/mbtiles_sources.dart' show resolveExtraSourcePath;
+import 'map_attribution.dart';
 import 'map_view.dart' show MapLayerStyle;
 
 /// Zoomstufe, bei der die Hülle [south]/[west]–[north]/[east] in eine Fläche
@@ -141,8 +142,12 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   String? _error;
   Size _size = Size.zero;
 
-  /// Zoom, wie ihn die Karte gerade hat (Start, Knöpfe, Gesten, Folgen).
+  /// Zoom, wie ihn die Karte gerade hat (Start, Knöpfe, Gesten, Folgen), in
+  /// Stufen von local_map (flutter_map, 256er Kacheln).
   late double _zoom;
+
+  /// [_zoom] in Stufen von MapLibre (512er Kacheln).
+  double get _mlZoom => _zoom + maplibreZoomOffset;
   bool _zoomOnFollow = true;
   LatLng? _center;
 
@@ -198,6 +203,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
               e.key: resolveExtraSourcePath(path, e.value),
         },
         glyphs: _config.maplibreGlyphs,
+        zoomShift: maplibreZoomOffset,
         overlay: MaplibreOverlayStyle(
           route: s.routeColor ?? scheme.primary,
           routeWidth: s.routeWidth,
@@ -265,7 +271,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         id,
         latitude: c.latitude,
         longitude: c.longitude,
-        zoom: _zoom,
+        zoom: _mlZoom,
       );
     }
     final fix = _controller.position;
@@ -346,7 +352,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       id,
       latitude: place.location.latitude,
       longitude: place.location.longitude,
-      zoom: _zoom,
+      zoom: _mlZoom,
       bearing: 0,
     );
     _controller.reportZoom(_zoom);
@@ -367,21 +373,24 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final pad = _config.overviewPadding;
     _zoom = points.length == 1
         ? _config.maxZoom.clamp(14.0, 16.0)
-        : fitZoom(
-            south: south,
-            west: west,
-            north: north,
-            east: east,
-            width: math.max(1, _size.width - pad.horizontal),
-            height: math.max(1, _size.height - pad.vertical),
-            maxZoom: _config.maxZoom,
-          ).clamp(_config.minZoom, _config.maxZoom);
+        // fitZoom rechnet in MapLibre-Stufen (512er Kacheln).
+        : (fitZoom(
+                    south: south,
+                    west: west,
+                    north: north,
+                    east: east,
+                    width: math.max(1, _size.width - pad.horizontal),
+                    height: math.max(1, _size.height - pad.vertical),
+                    maxZoom: _config.maxZoom + maplibreZoomOffset,
+                  ) -
+                  maplibreZoomOffset)
+              .clamp(_config.minZoom, _config.maxZoom);
     _center = LatLng((south + north) / 2, (west + east) / 2);
     _api.cameraPadded(
       id,
       latitude: _center!.latitude,
       longitude: _center!.longitude,
-      zoom: _zoom,
+      zoom: _mlZoom,
       bearing: 0,
       padding: pad,
     );
@@ -439,7 +448,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       id,
       latitude: fix.position.latitude,
       longitude: fix.position.longitude,
-      zoom: _zoom,
+      zoom: _mlZoom,
       bearing: _controller.headingUp ? (heading ?? 0) : 0,
       padding: _controller.headingUp ? _anchorPadding : EdgeInsets.zero,
       durationMs: widget.followAnimation.inMilliseconds.toDouble(),
@@ -483,13 +492,22 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (!mounted || id == null) return;
     final cam = _api.getCamera(id);
     if (cam == null) return;
-    _zoom = cam.zoom;
+    _zoom = cam.zoom - maplibreZoomOffset;
     _center = LatLng(cam.latitude, cam.longitude);
     _controller.reportZoom(_zoom);
   }
 
   @override
   Widget build(BuildContext context) {
+    // Die Quellenangabe ist Pflicht (OSM, OpenMapTiles, Höhendaten) und
+    // liegt wie bei flutter_map immer über der Karte.
+    return Stack(
+      fit: StackFit.expand,
+      children: [_buildMap(context), MapAttribution.fromConfig(_config)],
+    );
+  }
+
+  Widget _buildMap(BuildContext context) {
     final background = widget.layerStyle.backgroundColor;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -503,7 +521,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
           styleUrl: '',
           latitude: c.latitude,
           longitude: c.longitude,
-          zoom: _zoom,
+          zoom: _mlZoom,
           mapKey: MapLibreRenderer.mapKey,
           api: _api,
           onCreated: _onCreated,

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:ui' show Color;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 /// GeoJSON-Quellen, die [buildMaplibreStyle] für die Ebenen über den Kacheln
 /// anlegt und die der MapLibre-Zeichner mit Daten füllt.
 abstract final class MaplibreOverlay {
@@ -37,6 +39,92 @@ class MaplibreOverlayStyle {
   final Color highlight;
 }
 
+/// MapLibre zählt Zoomstufen mit 512er Kacheln, flutter_map mit 256er: bei
+/// gleicher Zahl zeigt MapLibre die Karte doppelt so groß. Damit der Schalter
+/// gleich aussieht, rechnet der MapLibre-Zeichner jede Zoomstufe von local_map
+/// um diesen Wert um (Kamera) und verschiebt die Zoomschwellen des Stils.
+const double maplibreZoomOffset = -1;
+
+/// Verschiebt alle Zoomangaben in einem Stilwert um [shift]: Stufen in
+/// `interpolate`/`step` über `["zoom"]` und alte Funktionen mit `stops`
+/// (auch `{"zoom": z, "value": v}`).
+@visibleForTesting
+Object? shiftZoom(Object? v, double shift) {
+  num sh(num z) {
+    final r = z + shift;
+    return r == r.roundToDouble() ? r.round() : r;
+  }
+
+  bool isZoomInput(Object? e) => e is List && e.length == 1 && e[0] == 'zoom';
+  if (v is List) {
+    final out = [for (final e in v) shiftZoom(e, shift)];
+    final head = out.isEmpty ? null : out[0];
+    final interpolate =
+        (head == 'interpolate' ||
+            head == 'interpolate-hcl' ||
+            head == 'interpolate-lab') &&
+        out.length > 3 &&
+        isZoomInput(out[2]);
+    final step = head == 'step' && out.length > 2 && isZoomInput(out[1]);
+    if (interpolate || step) {
+      for (var i = 3; i + 1 < out.length; i += 2) {
+        if (out[i] is num) out[i] = sh(out[i] as num);
+      }
+    }
+    return out;
+  }
+  if (v is Map) {
+    final out = <String, dynamic>{
+      for (final e in v.entries) e.key as String: shiftZoom(e.value, shift),
+    };
+    final stops = out['stops'];
+    if (stops is List && out['property'] == null) {
+      // Zoomfunktion: Stufen [zoom, wert].
+      out['stops'] = [
+        for (final st in stops)
+          if (st is List && st.isNotEmpty && st[0] is num)
+            [sh(st[0] as num), ...st.skip(1)]
+          else
+            st,
+      ];
+    } else if (stops is List) {
+      // Zoom und Eigenschaft: [{"zoom": z, "value": v}, wert].
+      out['stops'] = [
+        for (final st in stops)
+          if (st is List &&
+              st.isNotEmpty &&
+              st[0] is Map &&
+              (st[0] as Map)['zoom'] is num)
+            [
+              {...(st[0] as Map), 'zoom': sh((st[0] as Map)['zoom'] as num)},
+              ...st.skip(1),
+            ]
+          else
+            st,
+      ];
+    }
+    return out;
+  }
+  return v;
+}
+
+Map<String, dynamic> _shiftLayer(Map<String, dynamic> layer, double shift) {
+  if (shift == 0) return layer;
+  num sh(num z) {
+    final r = z + shift;
+    return r == r.roundToDouble() ? r.round() : r;
+  }
+
+  return {
+    for (final e in layer.entries)
+      e.key: (e.key == 'minzoom' || e.key == 'maxzoom') && e.value is num
+          ? sh(e.value as num)
+          : (e.key == 'paint' || e.key == 'layout' || e.key == 'filter')
+          ? shiftZoom(e.value, shift)
+          : e.value,
+  };
+}
+
 /// `#rrggbb` für MapLibre (Deckkraft getrennt über `*-opacity`).
 String maplibreColor(Color c) {
   String hex(double v) =>
@@ -56,6 +144,8 @@ String maplibreColor(Color c) {
 /// * Eigene Schlüssel (`local_map:*`) fallen weg.
 /// * [glyphs] wird die Glyphen-URL (`{fontstack}`/`{range}`); ohne Angabe
 ///   bleibt, was der Stil hat.
+/// * [zoomShift] verschiebt die Zoomschwellen aller Ebenen
+///   ([maplibreZoomOffset]).
 /// * Für Route, Verkehr, Punkte und die eigene Position kommen leere
 ///   GeoJSON-Quellen ([MaplibreOverlay]) mit Ebenen dazu: Route und Verkehr
 ///   unter der ersten Beschriftungsebene, Punkte und Position ganz oben.
@@ -65,6 +155,7 @@ Map<String, dynamic> buildMaplibreStyle(
   Map<String, String> extraSources = const {},
   String? glyphs,
   required MaplibreOverlayStyle overlay,
+  double zoomShift = 0,
   Set<String> mainSourceAliases = const {
     'openmaptiles',
     'versatiles-shortbread',
@@ -104,10 +195,10 @@ Map<String, dynamic> buildMaplibreStyle(
   final layers = <Map<String, dynamic>>[
     for (final l in (style['layers'] as List? ?? const []))
       if (l is Map && (l['source'] == null || sources.containsKey(l['source'])))
-        {
+        _shiftLayer({
           for (final e in l.cast<String, dynamic>().entries)
             if (!e.key.startsWith('local_map:')) e.key: e.value,
-        },
+        }, zoomShift),
   ];
 
   for (final id in MaplibreOverlay.sources) {
