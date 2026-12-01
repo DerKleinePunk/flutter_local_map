@@ -459,6 +459,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   }
 
   void _onGesture(GesturePhase phase, Offset pan, double scale) {
+    if (phase == GesturePhase.end) {
+      // MapLibre kennt den echten Zoom und die Mitte nach der Geste.
+      Future<void>.delayed(const Duration(milliseconds: 300), _syncCamera);
+    }
     if (phase == GesturePhase.update) {
       // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).
       if (pan.distanceSquared > 4 && _controller.followPosition) {
@@ -472,6 +476,16 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         _controller.reportZoom(_zoom);
       }
     }
+  }
+
+  void _syncCamera() {
+    final id = _viewId;
+    if (!mounted || id == null) return;
+    final cam = _api.getCamera(id);
+    if (cam == null) return;
+    _zoom = cam.zoom;
+    _center = LatLng(cam.latitude, cam.longitude);
+    _controller.reportZoom(_zoom);
   }
 
   @override
