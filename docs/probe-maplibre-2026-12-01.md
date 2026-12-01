@@ -1,0 +1,75 @@
+# Probe MapLibre Native auf dem Pi 4 (Stufe 1, 01.12.2026)
+
+Frage: Lohnt sich ein Umstieg der Grundkarte von flutter_map + vector_map_tiles
+auf MapLibre Native (später als ivi-homescreen-Platform-View, wie die Kamera)?
+Stufe 1 misst nur die Bibliothek allein, offscreen, ohne Flutter und ohne Umbau.
+
+## Aufbau
+
+- Gerät: jeep-pi (Raspberry Pi 4, Debian 13, Mesa 26.2.2). Gerendert wurde auf
+  **v3d** (`/dev/dri/renderD128`) per EGL/GLES, nicht auf llvmpipe. Frontend und
+  Backend liefen nebenher weiter.
+- Bibliothek: `maplibre-native-ffi` v0.202611.0, fertige Pakete
+  `maplibre-native-c-linux-gnu-arm64-egl` und `maplibre-native-ffi-gobject-linux-gnu-arm64`,
+  angesprochen aus Python (PyGObject 3.50). Nichts selbst gebaut.
+- Daten: `hessen.mbtiles` (OpenMapTiles), Höhenlinien `dach_contours-261120.mbtiles`.
+  Stile `style.json` (einfach) und `style_navigation.json` (mit Höhenlinien) aus
+  `packages/local_map/assets/maps/`, umgeschrieben mit
+  [make_style.py](../scripts/maplibre_probe/make_style.py) (`mbtiles://`-Quellen,
+  lokale Glyphen „Open Sans Regular,Arial Unicode MS Regular“ aus maplibre/demotiles).
+- Messprogramm: [probe.py](../scripts/maplibre_probe/probe.py). Ansichten wie in
+  [lib/map_bench.dart](../lib/map_bench.dart), 1920×1080, Pixelverhältnis 1.
+  Gemessen wird `request_still_image` = Zeit, bis alle Kacheln geladen und das Bild
+  vollständig gezeichnet ist.
+
+## Ergebnisse
+
+Zeit bis zum fertigen Bild, in Sekunden:
+
+| Ansicht | flutter_map heute (09/2026, nach Optimierung) | MapLibre einfach | MapLibre Navigation, kalt¹ |
+|---|---|---|---|
+| Start / erstes Bild | 1,9 | 0,17 (Karte offen) | – |
+| Frankfurt z14 | ~9 | 0,10–0,57 | 1,16–1,32 |
+| Alsfeld z12 | – | 0,10 | 0,12–0,26 |
+| Kassel z11 | 2,5 | 0,13 | 0,20–0,21 |
+| Mittelhessen z9 | – | 0,23 | 0,23–0,28 |
+| Hessen z8 | 3,4–3,8 | 0,39–0,43 | 0,41–0,47 |
+| zurück Frankfurt z14 | 0,6 (PNG-Cache) | 0,03–0,04 | 0,08–0,09 |
+
+¹ kalt = je Ansicht neue Laufzeit und neue Karte (Dateicache des Betriebssystems warm).
+
+Verschieben (60 Schritte je 30 px nach Osten, je Schritt ein vollständiges Bild):
+
+| | einfach: Median / p95 / max | Navigation: Median / p95 / max |
+|---|---|---|
+| Frankfurt z14 | 39 / 110 / 154 ms | 148 / 228 / 418 ms |
+| Hessen z8 | 14 / 27 / 219 ms | 15 / 29 / 225 ms |
+
+Speicher des Prozesses (Python + MapLibre): 92 MB nach dem Öffnen, Spitze
+230–400 MB nach allen Ansichten und der Bildfolge (VmHWM). Zum Vergleich: die
+ganze Flutter-App mit Vektorkarte ~400 MB (09/2026).
+
+Bilder und Rohdaten: Share `anhaenge/maplibre-probe-2026-12-01/`.
+
+## Einordnung
+
+- **Ladezeit: 10- bis 90-mal schneller.** Frankfurt z14 von ~9 s auf 0,1–1,3 s,
+  z8 von 3,5 s auf 0,4 s. Das ist der Engpass, den wir im September im
+  Dart-UI-Thread gefunden haben; MapLibre zerlegt die Kacheln nativ und zeichnet auf v3d.
+- **Verschieben** ist mit Vorsicht zu lesen: Der Still-Modus setzt bei jedem Bild
+  alle Beschriftungen neu und wartet auf neue Randkacheln. Im Live-Betrieb
+  (Modus CONTINUOUS) verteilt MapLibre das über mehrere Bilder. Die 148 ms beim
+  Navigationsstil in Frankfurt sind deshalb eine Obergrenze; die echte Bildrate
+  zeigt erst Stufe 2.
+- **Speicher:** nicht kleiner, eher in derselben Größenordnung. In einem
+  Platform View käme MapLibre zum Frontend dazu, dafür fielen die Caches von
+  vector_map_tiles weg. Mit 4 GB (inkl. Valhalla) unkritisch, genau messen in Stufe 2.
+- Darstellung: gleicher Stil, Beschriftung, Höhenlinien und Gewässer sind da.
+  Schriften brauchen einen Glyphen-Ordner (1,4 MB für Latein).
+
+## Nicht geprüft (Stufe 2)
+
+- Anzeige im echten Frontend als `ihs_pv`-Platform-View (dma-buf, Vorlage video_grabber),
+  Touch, Bildrate im Dauerbetrieb, Routenlinie und Position als GeoJSON-Ebenen.
+- Toyota Connected hat ein nicht öffentliches `maplibre_view`
+  (siehe NOTICE von toyota-connected/ihs_shadertoy_view).
