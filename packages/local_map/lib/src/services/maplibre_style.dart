@@ -9,6 +9,9 @@ abstract final class MaplibreOverlay {
   static const String points = 'local_map-points';
   static const String position = 'local_map-position';
 
+  /// Name des Stilbilds für die eigene Position (Pfeil im Kreis).
+  static const String positionImage = 'local_map-position-arrow';
+
   /// Alle Quellen, in der Reihenfolge, in der sie leer angelegt werden.
   static const List<String> sources = [route, traffic, points, position];
 }
@@ -166,16 +169,23 @@ Map<String, dynamic> buildMaplibreStyle(
         'circle-stroke-width': 2,
       },
     },
+    // Pfeil im Kreis wie bei flutter_map, ein Bild aus Flutter
+    // ([MaplibreOverlay.positionImage]); dreht mit dem Kurs auf der Karte.
     {
       'id': 'local_map-position',
-      'type': 'circle',
+      'type': 'symbol',
       'source': MaplibreOverlay.position,
-      'paint': {
-        'circle-radius': 11,
-        'circle-color': maplibreColor(overlay.position),
-        'circle-stroke-color': maplibreColor(overlay.onPosition),
-        'circle-stroke-width': 3,
-        'circle-pitch-alignment': 'map',
+      'layout': {
+        'icon-image': MaplibreOverlay.positionImage,
+        'icon-rotate': [
+          'coalesce',
+          ['get', 'heading'],
+          0,
+        ],
+        'icon-rotation-alignment': 'map',
+        'icon-pitch-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
       },
     },
   ];

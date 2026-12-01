@@ -84,4 +84,26 @@ void main() {
     await tester.pump();
     expect(find.byType(MapLibreRenderer), findsNothing);
   });
+
+  testWidgets('the position arrow is premultiplied RGBA, arrow in the middle', (
+    tester,
+  ) async {
+    final (rgba, px) = (await tester.runAsync(
+      () => renderPositionArrow(
+        fill: const Color(0xFF0000FF),
+        arrow: const Color(0xFFFFFFFF),
+        size: 42,
+        pixelRatio: 2,
+      ),
+    ))!;
+    expect(px, 84);
+    expect(rgba.length, 84 * 84 * 4);
+    int alpha(int x, int y) => rgba[(y * px + x) * 4 + 3];
+    // Corner transparent, a point on the ring opaque blue, the middle white.
+    expect(alpha(0, 0), 0);
+    final ring = (42 * px + 12) * 4;
+    expect(rgba.sublist(ring, ring + 4), [0, 0, 255, 255]);
+    final mid = (42 * px + 42) * 4;
+    expect(rgba.sublist(mid, mid + 4), [255, 255, 255, 255]);
+  });
 }

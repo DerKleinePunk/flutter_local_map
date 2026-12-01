@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 import '../api/position.dart';
 import '../services/offline_geocoder.dart' show GeocoderResult;
@@ -40,6 +41,44 @@ double fitZoom({
   final zx = dx == 0 ? maxZoom : math.log(width / 512 / dx) / math.ln2;
   final zy = dy == 0 ? maxZoom : math.log(height / 512 / dy) / math.ln2;
   return math.min(math.min(zx, zy), maxZoom);
+}
+
+/// Zeichnet den Positionspfeil wie bei flutter_map: Kreis in [fill] mit
+/// Schatten, darin ein Navigationspfeil in [arrow] nach oben. [size] in
+/// logischen Pixeln, gerastert mit [pixelRatio]. Ergebnis: vormultipliziertes
+/// RGBA, wie MapLibre es will.
+Future<(Uint8List, int)> renderPositionArrow({
+  required Color fill,
+  required Color arrow,
+  double size = 42,
+  double pixelRatio = 2,
+}) async {
+  final px = (size * pixelRatio).round();
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)..scale(pixelRatio);
+  final c = Offset(size / 2, size / 2);
+  final r = size / 2 - 4;
+  canvas.drawCircle(
+    c.translate(0, 2),
+    r,
+    Paint()
+      ..color = const Color(0x44000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+  );
+  canvas.drawCircle(c, r, Paint()..color = fill);
+  // Icons.navigation nachgebaut: Spitze oben, Kerbe unten.
+  final a = r * 0.55;
+  final path = Path()
+    ..moveTo(c.dx, c.dy - a)
+    ..lineTo(c.dx + a * 0.72, c.dy + a)
+    ..lineTo(c.dx, c.dy + a * 0.55)
+    ..lineTo(c.dx - a * 0.72, c.dy + a)
+    ..close();
+  canvas.drawPath(path, Paint()..color = arrow);
+  final image = await recorder.endRecording().toImage(px, px);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return (data!.buffer.asUint8List(), px);
 }
 
 /// Die Karte mit MapLibre Native ([MapRenderer.maplibre]), als Platform View
@@ -187,6 +226,26 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _viewId = id;
     _sent.clear();
     _apply();
+    _sendArrow(id);
+  }
+
+  Future<void> _sendArrow(int id) async {
+    final scheme = Theme.of(context).colorScheme;
+    final ratio = MediaQuery.devicePixelRatioOf(context) * 2;
+    final (rgba, px) = await renderPositionArrow(
+      fill: widget.layerStyle.positionColor ?? scheme.primary,
+      arrow: widget.layerStyle.onPositionColor ?? scheme.onPrimary,
+      pixelRatio: ratio,
+    );
+    if (!mounted || _viewId != id) return;
+    _api.setStyleImage(
+      id,
+      MaplibreOverlay.positionImage,
+      rgba,
+      px,
+      px,
+      pixelRatio: ratio,
+    );
   }
 
   /// Stil, Overlays und Kamera, sobald View und Stil beide da sind.
