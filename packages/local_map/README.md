@@ -531,6 +531,12 @@ MapConfig(
   die Felder nur für vector_map_tiles: `labelRotationStep`,
   `rasterTilesPerFrame`, `prefetchAheadSeconds`, `panBuffer`,
   `rasterTileScale`, die Cache-Größen, `vectorConcurrency`, `vectorLayerMode`.
+- **Maßstab:** MapLibre zählt Zoomstufen mit 512er Kacheln. Der Zeichner
+  rechnet alle Zoomwerte von `local_map` um (`maplibreZoomOffset`) und
+  verschiebt die Zoomschwellen des Stils mit; Ausschnitt und Zoomanzeige sind
+  wie bei flutter_map. Kacheldaten holt MapLibre dabei eine Stufe gröber: eine
+  Zusatzquelle, die erst bei z11 beginnt (Höhenlinien), erscheint erst ab
+  Zoom 12.
 - **Seitenwechsel:** Die native Karte bleibt beim Abbau des Widgets 5 min
   geparkt und wird vom nächsten `MapView` übernommen, mit Kacheln und Kamera;
   auf jeep-pi 500 Wechsel ohne Zuwachs bei Speicher und Dateien.
