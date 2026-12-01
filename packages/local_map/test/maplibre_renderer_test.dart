@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:local_map/local_map.dart';
+import 'package:local_map/src/widgets/maplibre_renderer.dart';
+
+void main() {
+  group('fitZoom', () {
+    test('a box a quarter of the world wide fills 512 px at zoom 2', () {
+      // 90° of 360° → 1/4 of the world = 512 * 2^z / 4 px wide.
+      final z = fitZoom(
+        south: -1,
+        west: 0,
+        north: 1,
+        east: 90,
+        width: 512,
+        height: 10000,
+        maxZoom: 22,
+      );
+      expect(z, closeTo(2, 1e-9));
+    });
+
+    test('never goes above maxZoom, also for a single point', () {
+      expect(
+        fitZoom(
+          south: 50,
+          west: 8,
+          north: 50,
+          east: 8,
+          width: 800,
+          height: 600,
+          maxZoom: 17,
+        ),
+        17,
+      );
+      expect(
+        fitZoom(
+          south: 50.1,
+          west: 8.68,
+          north: 50.1001,
+          east: 8.6801,
+          width: 800,
+          height: 600,
+          maxZoom: 16,
+        ),
+        16,
+      );
+    });
+
+    test('the narrower side decides', () {
+      final wide = fitZoom(
+        south: 50,
+        west: 8,
+        north: 50.01,
+        east: 9,
+        width: 1000,
+        height: 1000,
+        maxZoom: 22,
+      );
+      final tall = fitZoom(
+        south: 50,
+        west: 8,
+        north: 51,
+        east: 8.01,
+        width: 1000,
+        height: 1000,
+        maxZoom: 22,
+      );
+      expect(wide, lessThan(12));
+      expect(tall, lessThan(12));
+    });
+  });
+
+  testWidgets('MapView falls back to flutter_map without the native library', (
+    tester,
+  ) async {
+    // In tests there is no libmaplibre_view.so: renderer maplibre must not
+    // leave the host with an empty map.
+    expect(MapLibreRenderer.available, isFalse);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapView(config: MapConfig(renderer: MapRenderer.maplibre)),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(MapLibreRenderer), findsNothing);
+  });
+}

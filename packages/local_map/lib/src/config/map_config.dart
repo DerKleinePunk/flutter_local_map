@@ -242,6 +242,12 @@ class MapConfig {
   /// weiter für den Rückfall auf flutter_map.
   final MapRenderer renderer;
 
+  /// Glyphen (Schriften als PBF) für die Beschriftung bei
+  /// [MapRenderer.maplibre], als URL mit `{fontstack}` und `{range}`, z. B.
+  /// `file:///opt/carnine/glyphs/{fontstack}/{range}.pbf`. `null` behält,
+  /// was im Stil steht. flutter_map braucht keine.
+  final String? maplibreGlyphs;
+
   /// Ecke der Quellenangabe (Default rechts unten).
   final Alignment attributionAlignment;
 
@@ -335,6 +341,7 @@ class MapConfig {
     this.attributionAlignment = Alignment.bottomRight,
     this.attributionPadding = const EdgeInsets.all(4),
     this.renderer = MapRenderer.flutterMap,
+    this.maplibreGlyphs,
   }) : assert(panBuffer >= 0),
        assert(rasterTilesPerFrame >= 0),
        assert(labelRotationStep >= 0 && labelRotationStep <= 180),
@@ -397,6 +404,7 @@ class MapConfig {
     Alignment? attributionAlignment,
     EdgeInsets? attributionPadding,
     MapRenderer? renderer,
+    String? maplibreGlyphs,
   }) {
     return MapConfig(
       center: center ?? this.center,
@@ -439,6 +447,7 @@ class MapConfig {
       attributionAlignment: attributionAlignment ?? this.attributionAlignment,
       attributionPadding: attributionPadding ?? this.attributionPadding,
       renderer: renderer ?? this.renderer,
+      maplibreGlyphs: maplibreGlyphs ?? this.maplibreGlyphs,
     );
   }
 }

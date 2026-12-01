@@ -1,0 +1,444 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
+import 'package:latlong2/latlong.dart';
+
+import '../api/position.dart';
+import '../services/offline_geocoder.dart' show GeocoderResult;
+import '../config/map_config.dart';
+import '../controller/local_map_controller.dart';
+import '../services/map_camera_bounds.dart';
+import '../services/maplibre_style.dart';
+import '../services/mbtiles_sources.dart' show resolveExtraSourcePath;
+import 'map_view.dart' show MapLayerStyle;
+
+/// Zoomstufe, bei der die Hülle [south]/[west]–[north]/[east] in eine Fläche
+/// von [width] × [height] logischen Pixeln passt (Web-Mercator, 512er
+/// Kacheln wie MapLibre), höchstens [maxZoom].
+@visibleForTesting
+double fitZoom({
+  required double south,
+  required double west,
+  required double north,
+  required double east,
+  required double width,
+  required double height,
+  required double maxZoom,
+}) {
+  double mercY(double lat) {
+    final s = math.sin(lat.clamp(-85.05, 85.05) * math.pi / 180);
+    return 0.5 - math.log((1 + s) / (1 - s)) / (4 * math.pi);
+  }
+
+  final dx = ((east - west) / 360).abs();
+  final dy = (mercY(south) - mercY(north)).abs();
+  if (dx == 0 && dy == 0) return maxZoom;
+  final zx = dx == 0 ? maxZoom : math.log(width / 512 / dx) / math.ln2;
+  final zy = dy == 0 ? maxZoom : math.log(height / 512 / dy) / math.ln2;
+  return math.min(math.min(zx, zy), maxZoom);
+}
+
+/// Die Karte mit MapLibre Native ([MapRenderer.maplibre]), als Platform View
+/// von ivi-homescreen. Zeichnet Kacheln, Höhenlinien, Route, Verkehr, Start,
+/// Ziel, Hervorhebung und die eigene Position; die Kamera folgt wie bei
+/// flutter_map. Geht etwas schief (keine Platform Views, Stil nicht geladen),
+/// meldet [onFailed] - [MapView] zeichnet dann mit flutter_map.
+class MapLibreRenderer extends StatefulWidget {
+  const MapLibreRenderer({
+    super.key,
+    required this.mbtilesPath,
+    required this.config,
+    required this.controller,
+    required this.layerStyle,
+    required this.navigationAnchor,
+    required this.followAnimation,
+    required this.onFailed,
+  });
+
+  final String? mbtilesPath;
+  final MapConfig? config;
+  final LocalMapController? controller;
+  final MapLayerStyle layerStyle;
+  final double navigationAnchor;
+  final Duration followAnimation;
+  final ValueChanged<String> onFailed;
+
+  /// Schlüssel der nativen Karte: Sie überlebt einen Seitenwechsel, die
+  /// nächste [MapLibreRenderer] übernimmt sie mit Kacheln und Kamera.
+  static const String mapKey = 'local_map';
+
+  static final MaplibreNativeApi _api = FfiMaplibreNativeApi();
+
+  /// Ob die native Bibliothek da ist. Ob die Shell Platform Views kann,
+  /// zeigt sich erst beim Anlegen ([onFailed]).
+  static bool get available => _api.register();
+
+  /// Stil, den die geparkte Karte schon hat - dann wird er nicht neu gesetzt
+  /// (sonst lädt MapLibre alle Kacheln neu).
+  static String? _appliedStyle;
+
+  /// Kamera schon einmal gesetzt: eine übernommene Karte behält ihre.
+  static bool _cameraPlaced = false;
+
+  @override
+  State<MapLibreRenderer> createState() => _MapLibreRendererState();
+}
+
+class _MapLibreRendererState extends State<MapLibreRenderer>
+    implements LocalMapViewHandle {
+  MaplibreNativeApi get _api => MapLibreRenderer._api;
+
+  LocalMapController? _ownedController;
+  LocalMapController get _controller =>
+      widget.controller ?? (_ownedController ??= LocalMapController());
+  late MapConfig _config;
+
+  int? _viewId;
+  String? _styleJson;
+  String? _error;
+  Size _size = Size.zero;
+
+  /// Zoom, wie ihn die Karte gerade hat (Start, Knöpfe, Gesten, Folgen).
+  late double _zoom;
+  bool _zoomOnFollow = true;
+  LatLng? _center;
+
+  // Zuletzt gesendete Overlay-Daten, um Doppeltes zu sparen.
+  final Map<String, String> _sent = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _config = widget.config ?? MapConfig.defaults;
+    _zoom = _config.initialZoom;
+    _center = _config.center ?? fallbackCenter;
+    _controller.attachView(this);
+    _controller.addListener(_pushOverlays);
+    _loadStyle();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_pushOverlays);
+    _controller.detachView(this);
+    _ownedController?.dispose();
+    super.dispose();
+  }
+
+  void _fail(String message) {
+    if (_error != null) return;
+    _error = message;
+    widget.onFailed(message);
+  }
+
+  Future<void> _loadStyle() async {
+    final path = widget.mbtilesPath;
+    if (path == null) return _fail('no mbtilesPath');
+    final assets = _config.vectorStyleAssets;
+    if (assets.isEmpty) return _fail('no vector style');
+    final asset = assets[_config.initialVectorStyleIndex % assets.length];
+    try {
+      final raw =
+          jsonDecode(await rootBundle.loadString(asset))
+              as Map<String, dynamic>;
+      if (!mounted) return;
+      final scheme = Theme.of(context).colorScheme;
+      final s = widget.layerStyle;
+      final style = buildMaplibreStyle(
+        raw,
+        mbtilesPath: path,
+        // Relativ zur Karte wie bei flutter_map; fehlende Dateien bleiben
+        // weg (MapLibre würde sonst am Stil scheitern).
+        extraSources: {
+          for (final e in _config.extraVectorSources.entries)
+            if (File(resolveExtraSourcePath(path, e.value)).existsSync())
+              e.key: resolveExtraSourcePath(path, e.value),
+        },
+        glyphs: _config.maplibreGlyphs,
+        overlay: MaplibreOverlayStyle(
+          route: s.routeColor ?? scheme.primary,
+          routeWidth: s.routeWidth,
+          position: s.positionColor ?? scheme.primary,
+          onPosition: s.onPositionColor ?? scheme.onPrimary,
+          start: s.startColor ?? Colors.green.shade700,
+          destination: s.destinationColor ?? scheme.error,
+          highlight: s.highlightColor ?? scheme.tertiary,
+        ),
+      );
+      setState(() => _styleJson = jsonEncode(style));
+      _controller.reportMapState(
+        isVectorMode: true,
+        activeStyleName: asset.split('/').last,
+        minZoom: _config.minZoom,
+        maxZoom: _config.maxZoom,
+      );
+      _controller.reportZoom(_zoom);
+      _apply();
+    } on Object catch (e) {
+      _fail('style $asset: $e');
+    }
+  }
+
+  void _onCreated(int id) {
+    _viewId = id;
+    _sent.clear();
+    _apply();
+  }
+
+  /// Stil, Overlays und Kamera, sobald View und Stil beide da sind.
+  void _apply() {
+    final id = _viewId;
+    final style = _styleJson;
+    if (id == null || style == null) return;
+    if (MapLibreRenderer._appliedStyle != style) {
+      _api.setStyleJson(id, style);
+      MapLibreRenderer._appliedStyle = style;
+    }
+    _pushOverlays();
+    if (!MapLibreRenderer._cameraPlaced) {
+      MapLibreRenderer._cameraPlaced = true;
+      final c = _center ?? fallbackCenter;
+      _api.camera(
+        id,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        zoom: _zoom,
+      );
+    }
+    final fix = _controller.position;
+    if (fix != null) positionChanged(fix);
+  }
+
+  void _send(String source, String data) {
+    final id = _viewId;
+    if (id == null || _sent[source] == data) return;
+    _sent[source] = data;
+    _api.setGeoJson(id, source, data);
+  }
+
+  List<(double, double)> _pts(List<LatLng> l) => [
+    for (final p in l) (p.latitude, p.longitude),
+  ];
+
+  void _pushOverlays() {
+    if (_viewId == null || _styleJson == null) return;
+    final c = _controller;
+    _send(MaplibreOverlay.route, lineGeoJson(_pts(c.routePoints)));
+    final traffic = c.routeTraffic;
+    _send(
+      MaplibreOverlay.traffic,
+      coloredLinesGeoJson([
+        if (traffic != null && c.routePoints.isNotEmpty)
+          for (final span in traffic.spans)
+            (_pts(span.points), widget.layerStyle.trafficColor(span.severity)),
+      ]),
+    );
+    final start = c.start;
+    final destination = c.destination;
+    final highlight = c.highlightedPlace;
+    _send(
+      MaplibreOverlay.points,
+      pointsGeoJson([
+        if (start != null)
+          (start.location.latitude, start.location.longitude, 'start', null),
+        if (destination != null)
+          (
+            destination.location.latitude,
+            destination.location.longitude,
+            'destination',
+            null,
+          ),
+        if (highlight != null)
+          (
+            highlight.location.latitude,
+            highlight.location.longitude,
+            'highlight',
+            null,
+          ),
+      ]),
+    );
+  }
+
+  /// Rand oben, der die Bildmitte auf [MapView.navigationAnchor] schiebt.
+  EdgeInsets get _anchorPadding {
+    final h = _size.height;
+    if (h <= 0) return EdgeInsets.zero;
+    return EdgeInsets.only(top: (2 * widget.navigationAnchor - 1) * h);
+  }
+
+  // --- LocalMapViewHandle ----------------------------------------------------
+
+  @override
+  void moveToPlace(GeocoderResult place) {
+    final id = _viewId;
+    if (id == null) return;
+    _zoom = searchResultZoom(
+      configured: _config.searchResultZoom,
+      fromResult: place.zoom,
+      min: _config.minZoom,
+      max: _config.maxZoom,
+    );
+    _center = place.location;
+    _api.camera(
+      id,
+      latitude: place.location.latitude,
+      longitude: place.location.longitude,
+      zoom: _zoom,
+      bearing: 0,
+    );
+    _controller.reportZoom(_zoom);
+  }
+
+  @override
+  void fitRoute(List<LatLng> points) {
+    final id = _viewId;
+    if (id == null || points.isEmpty) return;
+    var south = points.first.latitude, north = south;
+    var west = points.first.longitude, east = west;
+    for (final p in points) {
+      south = math.min(south, p.latitude);
+      north = math.max(north, p.latitude);
+      west = math.min(west, p.longitude);
+      east = math.max(east, p.longitude);
+    }
+    final pad = _config.overviewPadding;
+    _zoom = points.length == 1
+        ? _config.maxZoom.clamp(14.0, 16.0)
+        : fitZoom(
+            south: south,
+            west: west,
+            north: north,
+            east: east,
+            width: math.max(1, _size.width - pad.horizontal),
+            height: math.max(1, _size.height - pad.vertical),
+            maxZoom: _config.maxZoom,
+          ).clamp(_config.minZoom, _config.maxZoom);
+    _center = LatLng((south + north) / 2, (west + east) / 2);
+    _api.cameraPadded(
+      id,
+      latitude: _center!.latitude,
+      longitude: _center!.longitude,
+      zoom: _zoom,
+      bearing: 0,
+      padding: pad,
+    );
+    _controller.reportZoom(_zoom);
+  }
+
+  @override
+  void stepZoom(int direction) {
+    final id = _viewId;
+    if (id == null) return;
+    final target = steppedZoom(
+      current: _zoom,
+      direction: direction,
+      min: _config.minZoom,
+      max: _config.maxZoom,
+    );
+    if (target == _zoom) return;
+    _api.gesture(
+      id,
+      GesturePhase.none,
+      scale: math.pow(2, target - _zoom).toDouble(),
+      anchorX: _size.width / 2,
+      anchorY: _size.height / 2,
+    );
+    _zoom = target;
+    _controller.reportZoom(target);
+  }
+
+  /// Ein Stil bei MapLibre; Wechseln kommt mit dem Optionen-Schalter.
+  @override
+  Future<void> cycleVectorStyle() async {}
+
+  @override
+  void positionChanged(PositionFix fix) {
+    final id = _viewId;
+    if (id == null) return;
+    final heading = _controller.heading ?? fix.headingDegrees;
+    _send(
+      MaplibreOverlay.position,
+      pointsGeoJson([
+        (fix.position.latitude, fix.position.longitude, 'position', heading),
+      ]),
+    );
+    if (!_controller.followPosition) return;
+    _zoom = followCameraZoom(
+      current: _zoom,
+      followZoom: _config.followZoom,
+      apply: _zoomOnFollow,
+      min: _config.minZoom,
+      max: _config.maxZoom,
+    );
+    _zoomOnFollow = false;
+    _center = fix.position;
+    _api.cameraPadded(
+      id,
+      latitude: fix.position.latitude,
+      longitude: fix.position.longitude,
+      zoom: _zoom,
+      bearing: _controller.headingUp ? (heading ?? 0) : 0,
+      padding: _controller.headingUp ? _anchorPadding : EdgeInsets.zero,
+      durationMs: widget.followAnimation.inMilliseconds.toDouble(),
+    );
+    _controller.reportZoom(_zoom);
+  }
+
+  @override
+  void followStarted() => _zoomOnFollow = true;
+
+  @override
+  void resetRotation() {
+    final id = _viewId;
+    final c = _center;
+    if (id == null || c == null) return;
+    _api.camera(id, latitude: c.latitude, longitude: c.longitude, bearing: 0);
+  }
+
+  void _onGesture(GesturePhase phase, Offset pan, double scale) {
+    if (phase == GesturePhase.update) {
+      // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).
+      if (pan.distanceSquared > 4 && _controller.followPosition) {
+        _controller.followPosition = false;
+      }
+      if (scale != 1 && scale > 0) {
+        _zoom = (_zoom + math.log(scale) / math.ln2).clamp(
+          _config.minZoom,
+          _config.maxZoom,
+        );
+        _controller.reportZoom(_zoom);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final background = widget.layerStyle.backgroundColor;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _size = constraints.biggest;
+        final style = _styleJson;
+        if (style == null || _error != null) {
+          return ColoredBox(color: background ?? Colors.black);
+        }
+        final c = _center ?? fallbackCenter;
+        return MaplibreView(
+          styleUrl: '',
+          latitude: c.latitude,
+          longitude: c.longitude,
+          zoom: _zoom,
+          mapKey: MapLibreRenderer.mapKey,
+          api: _api,
+          onCreated: _onCreated,
+          onError: _fail,
+          onGesture: _onGesture,
+          unavailable: ColoredBox(color: background ?? Colors.black),
+        );
+      },
+    );
+  }
+}

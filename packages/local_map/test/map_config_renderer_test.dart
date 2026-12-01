@@ -19,6 +19,12 @@ void main() {
       );
     });
 
+    test('maplibreGlyphs is null by default and kept by copyWith', () {
+      expect(MapConfig().maplibreGlyphs, isNull);
+      final c = MapConfig(maplibreGlyphs: 'file:///g/{fontstack}/{range}.pbf');
+      expect(c.copyWith(followZoom: 15).maplibreGlyphs, c.maplibreGlyphs);
+    });
+
     test('other options survive a renderer change', () {
       final base = MapConfig(labelRotationStep: 45, followZoom: 16);
       final libre = base.copyWith(renderer: MapRenderer.maplibre);

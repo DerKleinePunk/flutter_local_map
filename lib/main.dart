@@ -63,6 +63,14 @@ void main() {
           vectorConcurrency: envInt('LOCAL_MAP_CONCURRENCY'),
           prefetchAheadSeconds: envInt('LOCAL_MAP_PREFETCH_S'),
           labelRotationStep: envDouble('LOCAL_MAP_LABEL_ROTATION_STEP'),
+          // LOCAL_MAP_RENDERER=maplibre|auto zeichnet mit MapLibre Native
+          // (Platform View), Glyphen aus LOCAL_MAP_GLYPHS.
+          renderer: switch (Platform.environment['LOCAL_MAP_RENDERER']) {
+            'maplibre' => MapRenderer.maplibre,
+            'auto' => MapRenderer.auto,
+            _ => MapRenderer.flutterMap,
+          },
+          maplibreGlyphs: Platform.environment['LOCAL_MAP_GLYPHS'],
           // Rechts unten liegen Navigation und Zoom; links unten ist frei.
           attributionText:
               '${MapConfig.defaultAttributionGerman} · '

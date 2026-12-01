@@ -22,6 +22,12 @@ dependencies:
   vector_tile_renderer: ^6.0.0
   latlong2: ^0.10.1
 
+  # MapLibre Native als Platform View (MapConfig.renderer), eigenes Repo.
+  ihs_maplibre_view:
+    git:
+      url: https://github.com/DerKleinePunk/ihs_maplibre_view
+      ref: 109ed34010db230c8068edc3830b83fd8a021e7d
+
   # File system and downloads
   path_provider: ^2.1.4
   path: ^1.9.0

@@ -233,6 +233,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.9.9"
+  ihs_maplibre_view:
+    dependency: transitive
+    description:
+      path: "."
+      ref: "109ed34010db230c8068edc3830b83fd8a021e7d"
+      resolved-ref: "109ed34010db230c8068edc3830b83fd8a021e7d"
+      url: "https://github.com/DerKleinePunk/ihs_maplibre_view"
+    source: git
+    version: "0.1.0-dev"
   intl:
     dependency: transitive
     description:
@@ -311,7 +320,7 @@ packages:
       path: "packages/local_map"
       relative: true
     source: path
-    version: "0.11.2"
+    version: "0.12.0"
   logging:
     dependency: transitive
     description:
