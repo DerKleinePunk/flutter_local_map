@@ -15,6 +15,8 @@
 - **Glyphen:** `MapConfig.maplibreGlyphs` (URL mit `{fontstack}`/`{range}`).
   Beschriftungen ohne `text-font` bekommen dann `Open Sans Regular`
   (`maplibreDefaultTextFont`), der Glyphen-Ordner braucht nur diese Schrift.
+- Höchste Zoomstufe bei MapLibre wie bei flutter_map: aus den Metadaten der
+  Kacheln, mindestens bis `overzoomUntil` (vorher fest `maxZoom`, also 14).
 - Der Stilwechsel (`cycleVectorStyle`) wirkt bei MapLibre noch nicht.
 - Demo-App: `LOCAL_MAP_RENDERER`, `LOCAL_MAP_GLYPHS`.
 

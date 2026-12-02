@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:mbtiles/mbtiles.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_mbtiles/vector_map_tiles_mbtiles.dart';
 
@@ -10,6 +13,25 @@ import 'package:vector_map_tiles_mbtiles/vector_map_tiles_mbtiles.dart';
 // `3.16.0` - die Karte brach dann beim Start ab. Die Metadaten liest
 // local_map selbst und tolerant; gzip und die Zoomgrenzen werden deshalb
 // hier mitgegeben, sonst holt mbtiles sie sich aus `getMetadata()`.
+
+/// `maxzoom` aus den Metadaten der MBTiles-Datei; `null`, wenn die Datei
+/// fehlt, sich nicht öffnen lässt oder den Eintrag nicht hat.
+double? readMbtilesMaxZoom(String path) {
+  if (!File(path).existsSync()) return null;
+  sqlite.Database? db;
+  try {
+    db = sqlite.sqlite3.open(path, mode: sqlite.OpenMode.readOnly);
+    final rows = db.select(
+      "SELECT value FROM metadata WHERE name = 'maxzoom' LIMIT 1",
+    );
+    if (rows.isEmpty) return null;
+    return double.tryParse('${rows.first['value']}');
+  } on Object {
+    return null;
+  } finally {
+    db?.close();
+  }
+}
 
 /// Vektorkacheln (`pbf`) sind gzip-gepackt.
 MbTiles openVectorMbTiles(String path) => MbTiles(path: path, gzip: true);

@@ -14,7 +14,8 @@ import '../config/map_config.dart';
 import '../controller/local_map_controller.dart';
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
-import '../services/mbtiles_sources.dart' show resolveExtraSourcePath;
+import '../services/mbtiles_sources.dart'
+    show readMbtilesMaxZoom, resolveExtraSourcePath;
 import 'map_attribution.dart';
 import 'map_view.dart' show MapLayerStyle;
 
@@ -137,6 +138,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       widget.controller ?? (_ownedController ??= LocalMapController());
   late MapConfig _config;
 
+  /// Höchste Zoomstufe wie bei flutter_map: aus den Metadaten der Kacheln,
+  /// mindestens bis [MapConfig.overzoomUntil] ([effectiveMaxZoom]).
+  late double _maxZoom;
+
   int? _viewId;
   String? _styleJson;
   String? _error;
@@ -158,6 +163,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void initState() {
     super.initState();
     _config = widget.config ?? MapConfig.defaults;
+    _maxZoom = _config.maxZoom;
     _zoom = _config.initialZoom;
     _center = _config.center ?? fallbackCenter;
     _controller.attachView(this);
@@ -184,6 +190,11 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (path == null) return _fail('no mbtilesPath');
     final assets = _config.vectorStyleAssets;
     if (assets.isEmpty) return _fail('no vector style');
+    _maxZoom = effectiveMaxZoom(
+      fromMetadata: readMbtilesMaxZoom(path),
+      configured: _config.maxZoom,
+      overzoomUntil: _config.overzoomUntil,
+    );
     final asset = assets[_config.initialVectorStyleIndex % assets.length];
     try {
       final raw =
@@ -219,7 +230,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         isVectorMode: true,
         activeStyleName: asset.split('/').last,
         minZoom: _config.minZoom,
-        maxZoom: _config.maxZoom,
+        maxZoom: _maxZoom,
       );
       _controller.reportZoom(_zoom);
       _apply();
@@ -345,7 +356,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       configured: _config.searchResultZoom,
       fromResult: place.zoom,
       min: _config.minZoom,
-      max: _config.maxZoom,
+      max: _maxZoom,
     );
     _center = place.location;
     _api.camera(
@@ -372,7 +383,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     }
     final pad = _config.overviewPadding;
     _zoom = points.length == 1
-        ? _config.maxZoom.clamp(14.0, 16.0)
+        ? _maxZoom.clamp(14.0, 16.0)
         // fitZoom rechnet in MapLibre-Stufen (512er Kacheln).
         : (fitZoom(
                     south: south,
@@ -381,10 +392,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
                     east: east,
                     width: math.max(1, _size.width - pad.horizontal),
                     height: math.max(1, _size.height - pad.vertical),
-                    maxZoom: _config.maxZoom + maplibreZoomOffset,
+                    maxZoom: _maxZoom + maplibreZoomOffset,
                   ) -
                   maplibreZoomOffset)
-              .clamp(_config.minZoom, _config.maxZoom);
+              .clamp(_config.minZoom, _maxZoom);
     _center = LatLng((south + north) / 2, (west + east) / 2);
     _api.cameraPadded(
       id,
@@ -405,7 +416,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       current: _zoom,
       direction: direction,
       min: _config.minZoom,
-      max: _config.maxZoom,
+      max: _maxZoom,
     );
     if (target == _zoom) return;
     _api.gesture(
@@ -440,7 +451,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       followZoom: _config.followZoom,
       apply: _zoomOnFollow,
       min: _config.minZoom,
-      max: _config.maxZoom,
+      max: _maxZoom,
     );
     _zoomOnFollow = false;
     _center = fix.position;
@@ -480,7 +491,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       if (scale != 1 && scale > 0) {
         _zoom = (_zoom + math.log(scale) / math.ln2).clamp(
           _config.minZoom,
-          _config.maxZoom,
+          _maxZoom,
         );
         _controller.reportZoom(_zoom);
       }
