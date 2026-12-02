@@ -26,7 +26,7 @@ dependencies:
   ihs_maplibre_view:
     git:
       url: https://github.com/DerKleinePunk/ihs_maplibre_view
-      ref: 01e8a5192990536c362a21ca049bec0f5f64e0c3
+      ref: v0.1.0
 
   # File system and downloads
   path_provider: ^2.1.4

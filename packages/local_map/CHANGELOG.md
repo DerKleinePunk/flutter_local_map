@@ -5,7 +5,8 @@
 - **MapLibre Native als Zeichner (Schalter):** neues `MapConfig.renderer`
   (`MapRenderer.flutterMap` | `maplibre` | `auto`, Standard bleibt
   `flutterMap`). Bei `maplibre` zeichnet `MapView` die Grundkarte als
-  ivi-homescreen-Platform-View über das Plugin `ihs_maplibre_view`; geht das
+  ivi-homescreen-Platform-View über das Plugin `ihs_maplibre_view` (v0.1.0);
+  geht das
   nicht (Bibliothek fehlt, Shell lehnt ab, Stil lädt nicht), zeichnet es mit
   flutter_map weiter und schreibt den Grund ins Log.
 - Stil, Kacheln, Zusatzquellen, Route, Verkehr, Start/Ziel, Positionspfeil,
