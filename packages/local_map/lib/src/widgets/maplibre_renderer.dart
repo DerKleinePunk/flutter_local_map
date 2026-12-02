@@ -112,7 +112,16 @@ class MapLibreRenderer extends StatefulWidget {
   /// nächste [MapLibreRenderer] übernimmt sie mit Kacheln und Kamera.
   static const String mapKey = 'local_map';
 
-  static final MaplibreNativeApi _api = FfiMaplibreNativeApi();
+  static MaplibreNativeApi _api = FfiMaplibreNativeApi();
+
+  /// Für Tests: eine eigene native Schnittstelle statt der Bibliothek, und
+  /// keine geparkte Karte von vorher.
+  @visibleForTesting
+  static void debugUseApi(MaplibreNativeApi api) {
+    _api = api;
+    _appliedStyle = null;
+    _cameraPlaced = false;
+  }
 
   /// Ob die native Bibliothek da ist. Ob die Shell Platform Views kann,
   /// zeigt sich erst beim Anlegen ([onFailed]).
