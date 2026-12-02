@@ -6,9 +6,8 @@
   (`MapRenderer.flutterMap` | `maplibre` | `auto`, Standard bleibt
   `flutterMap`). Bei `maplibre` zeichnet `MapView` die Grundkarte als
   ivi-homescreen-Platform-View über das Plugin `ihs_maplibre_view` (v0.1.0);
-  geht das
-  nicht (Bibliothek fehlt, Shell lehnt ab, Stil lädt nicht), zeichnet es mit
-  flutter_map weiter und schreibt den Grund ins Log.
+  geht das nicht (Bibliothek fehlt, Shell lehnt ab, Stil lädt nicht),
+  zeichnet es mit flutter_map weiter und schreibt den Grund ins Log.
 - Stil, Kacheln, Zusatzquellen, Route, Verkehr, Start/Ziel, Positionspfeil,
   Folgen, Kurs oben, Routenübersicht und Suchtreffer wirken wie bei
   flutter_map; Maßstab und Zoomschwellen werden auf MapLibres 512er Kacheln
