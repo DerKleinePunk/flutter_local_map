@@ -16,6 +16,7 @@ export 'src/api/routing.dart';
 export 'src/api/traffic.dart';
 
 export 'src/config/map_config.dart';
+export 'src/services/maplibre_style.dart' show maplibreDefaultTextFont;
 export 'src/controller/local_map_controller.dart';
 export 'src/navigation/announcer.dart';
 export 'src/navigation/heading_filter.dart';

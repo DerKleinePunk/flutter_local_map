@@ -76,6 +76,81 @@ void main() {
     expect(s['glyphs'], 'file:///g/{fontstack}/{range}.pbf');
   });
 
+  group('text-font', () {
+    Map<String, dynamic> styleWithLabels() => {
+      'version': 8,
+      'sources': {
+        'openmaptiles': {'type': 'vector'},
+      },
+      'layers': [
+        {
+          'id': 'plain',
+          'type': 'symbol',
+          'source': 'openmaptiles',
+          'layout': {'text-field': '{name}'},
+        },
+        {
+          'id': 'own',
+          'type': 'symbol',
+          'source': 'openmaptiles',
+          'layout': {
+            'text-field': '{name}',
+            'text-font': ['Noto Sans Bold'],
+          },
+        },
+        {
+          'id': 'icon',
+          'type': 'symbol',
+          'source': 'openmaptiles',
+          'layout': {'icon-image': 'x'},
+        },
+      ],
+    };
+    Map<String, Map> byId(Map<String, dynamic> s) => {
+      for (final l in s['layers'] as List)
+        (l as Map)['id'] as String: l['layout'] as Map? ?? const {},
+    };
+
+    test('gets the default font with own glyphs, keeps an explicit one', () {
+      final l = byId(
+        buildMaplibreStyle(
+          styleWithLabels(),
+          mbtilesPath: '/m',
+          glyphs: 'file:///g/{fontstack}/{range}.pbf',
+          overlay: _overlay,
+        ),
+      );
+      expect(l['plain']!['text-font'], maplibreDefaultTextFont);
+      expect(l['own']!['text-font'], ['Noto Sans Bold']);
+      expect(l['icon']!.containsKey('text-font'), isFalse);
+      expect(l['local_map-position']!.containsKey('text-font'), isFalse);
+    });
+
+    test('takes a given font', () {
+      final l = byId(
+        buildMaplibreStyle(
+          styleWithLabels(),
+          mbtilesPath: '/m',
+          glyphs: 'file:///g/{fontstack}/{range}.pbf',
+          textFont: const ['Roboto Regular'],
+          overlay: _overlay,
+        ),
+      );
+      expect(l['plain']!['text-font'], ['Roboto Regular']);
+    });
+
+    test('stays untouched without own glyphs', () {
+      final l = byId(
+        buildMaplibreStyle(
+          styleWithLabels(),
+          mbtilesPath: '/m',
+          overlay: _overlay,
+        ),
+      );
+      expect(l['plain']!.containsKey('text-font'), isFalse);
+    });
+  });
+
   test(
     'puts route and traffic under the labels, points and position on top',
     () {

@@ -514,8 +514,11 @@ MapConfig(
   oder wayland-egl mit `BUILD_COMPOSITOR=ON`), im `lib/` des Bundles
   `libmaplibre_view.so`, `libmaplibre-native-ffi-gobject-0.so.0` und
   `libmaplibre-native-c.so` (siehe README des Plugins), dazu Glyphen.
-  Die Stile nennen keine Schrift; MapLibre fragt dann nach dem Schriftstapel
-  `Open Sans Regular,Arial Unicode MS Regular`.
+  Die Stile nennen keine Schrift; mit `maplibreGlyphs` bekommen
+  Beschriftungen ohne `text-font` die Schrift `Open Sans Regular`
+  (`maplibreDefaultTextFont`). Im Glyphen-Ordner reicht dann
+  `Open Sans Regular/` aus [openmaptiles/fonts](https://github.com/openmaptiles/fonts)
+  (Apache-2.0, rund 0,4 MB, Latein, Griechisch, Kyrillisch).
 - **Rückfall:** Fehlt die Bibliothek, lehnt die Shell den View ab oder lädt
   der Stil nicht, zeichnet `MapView` mit flutter_map weiter (Log:
   `MapLibre failed, falling back to flutter_map`). `auto` verhält sich so wie

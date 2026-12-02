@@ -108,6 +108,31 @@ Object? shiftZoom(Object? v, double shift) {
   return v;
 }
 
+/// Schrift für Beschriftungen ohne `text-font`, wenn eigene Glyphen gesetzt
+/// sind. Ohne Angabe fragt MapLibre nach dem Stapel
+/// `Open Sans Regular,Arial Unicode MS Regular`, also nach einem Ordner mit
+/// Komma im Namen. „Open Sans Regular“ aus openmaptiles/fonts (Apache-2.0)
+/// deckt Latein, Griechisch und Kyrillisch mit rund 0,4 MB ab.
+const maplibreDefaultTextFont = ['Open Sans Regular'];
+
+Map<String, dynamic> _withTextFont(
+  Map<String, dynamic> layer,
+  List<String> font,
+) {
+  final layout = (layer['layout'] as Map?)?.cast<String, dynamic>();
+  if (font.isEmpty ||
+      layer['type'] != 'symbol' ||
+      layout == null ||
+      !layout.containsKey('text-field') ||
+      layout.containsKey('text-font')) {
+    return layer;
+  }
+  return {
+    ...layer,
+    'layout': {...layout, 'text-font': font},
+  };
+}
+
 Map<String, dynamic> _shiftLayer(Map<String, dynamic> layer, double shift) {
   if (shift == 0) return layer;
   num sh(num z) {
@@ -143,7 +168,8 @@ String maplibreColor(Color c) {
 ///   Quellen fallen samt ihrer Ebenen weg.
 /// * Eigene Schlüssel (`local_map:*`) fallen weg.
 /// * [glyphs] wird die Glyphen-URL (`{fontstack}`/`{range}`); ohne Angabe
-///   bleibt, was der Stil hat.
+///   bleibt, was der Stil hat. Mit Angabe bekommen Beschriftungen ohne
+///   `text-font` die Schrift [textFont].
 /// * [zoomShift] verschiebt die Zoomschwellen aller Ebenen
 ///   ([maplibreZoomOffset]).
 /// * Für Route, Verkehr, Punkte und die eigene Position kommen leere
@@ -154,6 +180,7 @@ Map<String, dynamic> buildMaplibreStyle(
   required String mbtilesPath,
   Map<String, String> extraSources = const {},
   String? glyphs,
+  List<String> textFont = maplibreDefaultTextFont,
   required MaplibreOverlayStyle overlay,
   double zoomShift = 0,
   Set<String> mainSourceAliases = const {
@@ -195,10 +222,13 @@ Map<String, dynamic> buildMaplibreStyle(
   final layers = <Map<String, dynamic>>[
     for (final l in (style['layers'] as List? ?? const []))
       if (l is Map && (l['source'] == null || sources.containsKey(l['source'])))
-        _shiftLayer({
-          for (final e in l.cast<String, dynamic>().entries)
-            if (!e.key.startsWith('local_map:')) e.key: e.value,
-        }, zoomShift),
+        _shiftLayer(
+          _withTextFont({
+            for (final e in l.cast<String, dynamic>().entries)
+              if (!e.key.startsWith('local_map:')) e.key: e.value,
+          }, glyphs == null ? const [] : textFont),
+          zoomShift,
+        ),
   ];
 
   for (final id in MaplibreOverlay.sources) {

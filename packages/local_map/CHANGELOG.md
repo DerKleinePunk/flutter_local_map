@@ -13,6 +13,8 @@
   flutter_map; Maßstab und Zoomschwellen werden auf MapLibres 512er Kacheln
   umgerechnet. Die Quellenangabe liegt wie gewohnt über der Karte.
 - **Glyphen:** `MapConfig.maplibreGlyphs` (URL mit `{fontstack}`/`{range}`).
+  Beschriftungen ohne `text-font` bekommen dann `Open Sans Regular`
+  (`maplibreDefaultTextFont`), der Glyphen-Ordner braucht nur diese Schrift.
 - Der Stilwechsel (`cycleVectorStyle`) wirkt bei MapLibre noch nicht.
 - Demo-App: `LOCAL_MAP_RENDERER`, `LOCAL_MAP_GLYPHS`.
 
