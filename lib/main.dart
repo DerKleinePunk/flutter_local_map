@@ -57,6 +57,15 @@ void main() {
                 Platform.environment['LOCAL_MAP_CONTOURS'] ??
                 'contours.mbtiles',
           },
+          // Fahr-Messlauf: die Bench-Zoomstufe ueber followZoom, damit sie
+          // auch bei MapLibre wirkt (dort erreicht MapController.move die
+          // Karte nicht).
+          followZoom:
+              (Platform.environment['LOCAL_MAP_BENCH'] ?? '').startsWith(
+                'drive-gps',
+              )
+              ? envDouble('LOCAL_MAP_BENCH_ZOOM') ?? 16
+              : null,
           rasterTilesPerFrame: envInt('LOCAL_MAP_RASTER_TILES_PER_FRAME'),
           memoryTileDataCacheMaxSize: envInt('LOCAL_MAP_TILE_DATA_CACHE'),
           textCacheMaxSize: envInt('LOCAL_MAP_TEXT_CACHE'),
