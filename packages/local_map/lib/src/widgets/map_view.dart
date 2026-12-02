@@ -25,6 +25,7 @@ import '../services/prefetch_corridor.dart';
 import '../services/map_error_handler.dart';
 import '../navigation/heading_filter.dart';
 import '../services/offline_geocoder.dart';
+import 'maplibre_renderer.dart';
 
 /// Farben und Maße der Ebenen, die [MapView] über die Kacheln legt.
 ///
@@ -134,7 +135,77 @@ class MapView extends StatefulWidget {
   State<MapView> createState() => _MapViewState();
 }
 
-class _MapViewState extends State<MapView>
+class _MapViewState extends State<MapView> {
+  /// MapLibre ist hier gescheitert (Ansicht abgelehnt, Stil nicht geladen);
+  /// bis zum Neuaufbau zeichnet flutter_map.
+  bool _maplibreFailed = false;
+
+  bool get _useMaplibre {
+    if (_maplibreFailed) return false;
+    final renderer = (widget.config ?? MapConfig.defaults).renderer;
+    return switch (renderer) {
+      MapRenderer.flutterMap => false,
+      MapRenderer.maplibre || MapRenderer.auto => MapLibreRenderer.available,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_useMaplibre) {
+      return MapLibreRenderer(
+        mbtilesPath: widget.mbtilesPath,
+        config: widget.config,
+        controller: widget.controller,
+        layerStyle: widget.layerStyle,
+        navigationAnchor: widget.navigationAnchor,
+        followAnimation: widget.followAnimation,
+        onFailed: (message) {
+          debugPrint(
+            '[local_map] MapLibre failed, falling back to flutter_map: $message',
+          );
+          if (mounted) setState(() => _maplibreFailed = true);
+        },
+      );
+    }
+    return _FlutterMapRenderer(
+      mbtilesPath: widget.mbtilesPath,
+      config: widget.config,
+      controller: widget.controller,
+      layerStyle: widget.layerStyle,
+      navigationAnchor: widget.navigationAnchor,
+      followAnimation: widget.followAnimation,
+      errorBuilder: widget.errorBuilder,
+    );
+  }
+}
+
+/// Die heutige Karte mit flutter_map und vector_map_tiles; Rückfall, wenn
+/// MapLibre nicht geht.
+class _FlutterMapRenderer extends StatefulWidget {
+  // Felder wie bei [MapView].
+  final String? mbtilesPath;
+  final MapConfig? config;
+  final LocalMapController? controller;
+  final MapLayerStyle layerStyle;
+  final double navigationAnchor;
+  final Duration followAnimation;
+  final Widget Function(BuildContext context, MapError error)? errorBuilder;
+
+  const _FlutterMapRenderer({
+    required this.mbtilesPath,
+    required this.config,
+    required this.controller,
+    required this.layerStyle,
+    required this.navigationAnchor,
+    required this.followAnimation,
+    required this.errorBuilder,
+  });
+
+  @override
+  State<_FlutterMapRenderer> createState() => _FlutterMapRendererState();
+}
+
+class _FlutterMapRendererState extends State<_FlutterMapRenderer>
     with SingleTickerProviderStateMixin
     implements LocalMapViewHandle {
   static const Set<String> _knownVectorSourceAliases = {
@@ -912,7 +983,7 @@ class _MapViewState extends State<MapView>
   }
 
   @override
-  void didUpdateWidget(MapView oldWidget) {
+  void didUpdateWidget(_FlutterMapRenderer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.config, widget.config)) {
       final before = _config.followZoom;

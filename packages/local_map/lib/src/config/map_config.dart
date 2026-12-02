@@ -37,6 +37,21 @@ enum MapStorageLocation {
   custom,
 }
 
+/// Womit [MapView] die Grundkarte zeichnet.
+enum MapRenderer {
+  /// flutter_map mit vector_map_tiles, in Dart (bisheriger Weg, Standard).
+  flutterMap,
+
+  /// MapLibre Native als ivi-homescreen-Platform-View (Plugin
+  /// `ihs_maplibre_view`). Geht das hier nicht (keine Shell mit Platform
+  /// Views, kein EGL, Plugin fehlt), zeichnet [MapView] mit [flutterMap] und
+  /// schreibt den Grund ins Log.
+  maplibre,
+
+  /// [maplibre], wenn es hier geht, sonst [flutterMap] - ohne Log-Warnung.
+  auto,
+}
+
 class MapConfig {
   /// Kartenmittelpunkt beim Start. `null` = Mitte der Kacheln laut
   /// MBTiles-Metadaten (`bounds`).
@@ -217,6 +232,22 @@ class MapConfig {
   /// [defaultAttributionGerman].
   final String attributionText;
 
+  /// Womit die Grundkarte gezeichnet wird (Default [MapRenderer.flutterMap]).
+  ///
+  /// Bei [MapRenderer.maplibre] haben die Optionen, die nur vector_map_tiles
+  /// kennt, keine Wirkung: [labelRotationStep], [rasterTilesPerFrame],
+  /// [prefetchAheadSeconds], [panBuffer], [rasterTileScale],
+  /// [memoryTileCacheMaxSize], [memoryTileDataCacheMaxSize],
+  /// [textCacheMaxSize], [vectorConcurrency], [vectorLayerMode]. Sie gelten
+  /// weiter für den Rückfall auf flutter_map.
+  final MapRenderer renderer;
+
+  /// Glyphen (Schriften als PBF) für die Beschriftung bei
+  /// [MapRenderer.maplibre], als URL mit `{fontstack}` und `{range}`, z. B.
+  /// `file:///opt/carnine/glyphs/{fontstack}/{range}.pbf`. `null` behält,
+  /// was im Stil steht. flutter_map braucht keine.
+  final String? maplibreGlyphs;
+
   /// Ecke der Quellenangabe (Default rechts unten).
   final Alignment attributionAlignment;
 
@@ -309,6 +340,8 @@ class MapConfig {
     this.attributionText = defaultAttribution,
     this.attributionAlignment = Alignment.bottomRight,
     this.attributionPadding = const EdgeInsets.all(4),
+    this.renderer = MapRenderer.flutterMap,
+    this.maplibreGlyphs,
   }) : assert(panBuffer >= 0),
        assert(rasterTilesPerFrame >= 0),
        assert(labelRotationStep >= 0 && labelRotationStep <= 180),
@@ -370,6 +403,8 @@ class MapConfig {
     String? attributionText,
     Alignment? attributionAlignment,
     EdgeInsets? attributionPadding,
+    MapRenderer? renderer,
+    String? maplibreGlyphs,
   }) {
     return MapConfig(
       center: center ?? this.center,
@@ -411,6 +446,8 @@ class MapConfig {
       attributionText: attributionText ?? this.attributionText,
       attributionAlignment: attributionAlignment ?? this.attributionAlignment,
       attributionPadding: attributionPadding ?? this.attributionPadding,
+      renderer: renderer ?? this.renderer,
+      maplibreGlyphs: maplibreGlyphs ?? this.maplibreGlyphs,
     );
   }
 }

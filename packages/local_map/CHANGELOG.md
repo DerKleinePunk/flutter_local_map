@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.13.0
+
+- **MapLibre Native als Zeichner (Schalter):** neues `MapConfig.renderer`
+  (`MapRenderer.flutterMap` | `maplibre` | `auto`, Standard bleibt
+  `flutterMap`). Bei `maplibre` zeichnet `MapView` die Grundkarte als
+  ivi-homescreen-Platform-View über das Plugin `ihs_maplibre_view` (v0.1.0);
+  geht das nicht (Bibliothek fehlt, Shell lehnt ab, Stil lädt nicht),
+  zeichnet es mit flutter_map weiter und schreibt den Grund ins Log.
+- Stil, Kacheln, Zusatzquellen, Route, Verkehr, Start/Ziel, Positionspfeil,
+  Folgen, Kurs oben, Routenübersicht und Suchtreffer wirken wie bei
+  flutter_map; Maßstab und Zoomschwellen werden auf MapLibres 512er Kacheln
+  umgerechnet. Die Quellenangabe liegt wie gewohnt über der Karte.
+- **Glyphen:** `MapConfig.maplibreGlyphs` (URL mit `{fontstack}`/`{range}`).
+  Beschriftungen ohne `text-font` bekommen dann `Open Sans Regular`
+  (`maplibreDefaultTextFont`), der Glyphen-Ordner braucht nur diese Schrift.
+- Höchste Zoomstufe bei MapLibre wie bei flutter_map: aus den Metadaten der
+  Kacheln, mindestens bis `overzoomUntil` (vorher fest `maxZoom`, also 14).
+- Der Stilwechsel (`cycleVectorStyle`) wirkt bei MapLibre noch nicht.
+- Demo-App: `LOCAL_MAP_RENDERER`, `LOCAL_MAP_GLYPHS`.
+
 ## 0.12.0
 
 - **Zusatzquellen für Vektorkarten**, etwa Höhenlinien: neues
