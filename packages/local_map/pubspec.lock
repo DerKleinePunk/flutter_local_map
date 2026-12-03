@@ -229,11 +229,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "0acf286"
-      resolved-ref: "0acf286e5ec1498f64d53d2aafd22d0c0442d72d"
+      ref: "v0.2.0"
+      resolved-ref: "0af8ad3d55669efe373e5b2e9808ef7644d8cbf1"
       url: "https://github.com/DerKleinePunk/ihs_maplibre_view"
     source: git
-    version: "0.1.0"
+    version: "0.2.0"
   intl:
     dependency: transitive
     description:
