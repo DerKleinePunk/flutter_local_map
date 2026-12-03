@@ -131,6 +131,12 @@ class MapView extends StatefulWidget {
     this.errorBuilder,
   }) : assert(navigationAnchor >= 0.5 && navigationAnchor < 1);
 
+  /// Den Rückfall mangels Bibliothek nur einmal je Prozess melden.
+  static bool _missingLibraryLogged = false;
+
+  @visibleForTesting
+  static void debugResetMissingLibraryLog() => _missingLibraryLogged = false;
+
   @override
   State<MapView> createState() => _MapViewState();
 }
@@ -143,10 +149,16 @@ class _MapViewState extends State<MapView> {
   bool get _useMaplibre {
     if (_maplibreFailed) return false;
     final renderer = (widget.config ?? MapConfig.defaults).renderer;
-    return switch (renderer) {
-      MapRenderer.flutterMap => false,
-      MapRenderer.maplibre || MapRenderer.auto => MapLibreRenderer.available,
-    };
+    if (renderer == MapRenderer.flutterMap) return false;
+    final available = MapLibreRenderer.available;
+    if (!available && !MapView._missingLibraryLogged) {
+      MapView._missingLibraryLogged = true;
+      debugPrint(
+        '[local_map] MapLibre requested (${renderer.name}) but '
+        'libmaplibre_view.so could not be loaded, using flutter_map',
+      );
+    }
+    return available;
   }
 
   @override
