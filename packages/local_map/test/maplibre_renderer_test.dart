@@ -76,6 +76,10 @@ void main() {
     // In tests there is no libmaplibre_view.so: renderer maplibre must not
     // leave the host with an empty map.
     expect(MapLibreRenderer.available, isFalse);
+    MapView.debugResetMissingLibraryLog();
+    final logged = <String>[];
+    final saved = debugPrint;
+    debugPrint = (m, {wrapWidth}) => logged.add(m ?? '');
     await tester.pumpWidget(
       MaterialApp(
         home: MapView(config: MapConfig(renderer: MapRenderer.maplibre)),
@@ -83,6 +87,20 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(MapLibreRenderer), findsNothing);
+    // The host can see why in its log, once.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MapView(
+          key: UniqueKey(),
+          config: MapConfig(renderer: MapRenderer.maplibre),
+        ),
+      ),
+    );
+    debugPrint = saved;
+    expect(
+      logged.where((m) => m.startsWith('[local_map] MapLibre requested')),
+      hasLength(1),
+    );
   });
 
   testWidgets('the position arrow is premultiplied RGBA, arrow in the middle', (

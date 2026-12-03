@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -6,12 +7,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:latlong2/latlong.dart' show Distance, LatLng, LengthUnit;
 
 import '../api/position.dart';
 import '../services/offline_geocoder.dart' show GeocoderResult;
 import '../config/map_config.dart';
 import '../controller/local_map_controller.dart';
+import '../navigation/heading_filter.dart' show shortestTurn;
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
 import '../services/mbtiles_sources.dart'
@@ -138,8 +140,38 @@ class MapLibreRenderer extends StatefulWidget {
   State<MapLibreRenderer> createState() => _MapLibreRendererState();
 }
 
+/// Position und Kurs, wie sie das Fahrzeugsymbol gerade zeigt.
+@immutable
+class _Pose {
+  const _Pose(this.position, this.heading);
+  final LatLng position;
+  final double? heading;
+
+  static _Pose lerp(_Pose a, _Pose b, double t) {
+    final ha = a.heading, hb = b.heading;
+    return _Pose(
+      LatLng(
+        a.position.latitude + (b.position.latitude - a.position.latitude) * t,
+        a.position.longitude +
+            (b.position.longitude - a.position.longitude) * t,
+      ),
+      ha == null || hb == null ? hb : (ha + shortestTurn(ha, hb) * t) % 360,
+    );
+  }
+}
+
 class _MapLibreRendererState extends State<MapLibreRenderer>
     implements LocalMapViewHandle {
+  /// Weiter springt die Position nicht gleitend (Tour von vorn, erster Fix
+  /// nach langer Pause) - wie bei flutter_map.
+  static const double _maxBlendMeters = 250;
+
+  /// Das gleitende Symbol geht höchstens so oft hinaus: jede GeoJSON-Änderung
+  /// lässt MapLibre die Quelle neu aufbereiten.
+  /// Beim Folgen weicht es so höchstens um eine Fahrstrecke von 50 ms von der
+  /// Kameramitte ab, bei 15 m/s und Zoom 16 etwa ein halbes Pixel.
+  static const Duration _symbolInterval = Duration(milliseconds: 50);
+
   MaplibreNativeApi get _api => MapLibreRenderer._api;
 
   LocalMapController? _ownedController;
@@ -168,6 +200,23 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   // Zuletzt gesendete Overlay-Daten, um Doppeltes zu sparen.
   final Map<String, String> _sent = {};
 
+  /// Gleiten zwischen zwei Fixes: Symbol und Kamera werden Bild für Bild aus
+  /// derselben Pose gesetzt, linear wie bei flutter_map. (MapLibres eigene
+  /// Kamerafahrt läuft mit Ease-out und ließ das Symbol springen.)
+  ///
+  /// Ein Timer statt eines Tickers: Die Karte zeichnet MapLibre, Flutter
+  /// müsste dafür kein Bild komponieren (jeep-pi: der Ticker kostete ~40 Prozentpunkte CPU).
+  Timer? _glide;
+  int _glideTicks = 0;
+  static const Duration _glideFrame = Duration(microseconds: 16667);
+  _Pose? _glideFrom;
+  _Pose? _glideTo;
+  _Pose? _shown;
+  Duration? _symbolSentAt;
+
+  /// Finger auf der Karte: die Kamera gehört der Geste.
+  bool _gesturing = false;
+
   @override
   void initState() {
     super.initState();
@@ -184,6 +233,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void dispose() {
     _controller.removeListener(_pushOverlays);
     _controller.detachView(this);
+    _glide?.cancel();
     _ownedController?.dispose();
     super.dispose();
   }
@@ -294,8 +344,13 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         zoom: _mlZoom,
       );
     }
+    final shown = _shown;
     final fix = _controller.position;
-    if (fix != null) positionChanged(fix);
+    if (shown != null) {
+      _show(shown, force: true);
+    } else if (fix != null) {
+      positionChanged(fix);
+    }
   }
 
   void _send(String source, String data) {
@@ -445,35 +500,94 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
 
   @override
   void positionChanged(PositionFix fix) {
+    if (_viewId == null) return;
+    final target = _Pose(
+      fix.position,
+      _controller.heading ?? fix.headingDegrees,
+    );
+    if (_controller.followPosition) {
+      _zoom = followCameraZoom(
+        current: _zoom,
+        followZoom: _config.followZoom,
+        apply: _zoomOnFollow,
+        min: _config.minZoom,
+        max: _maxZoom,
+      );
+      _zoomOnFollow = false;
+      _controller.reportZoom(_zoom);
+    }
+    final from = _shown;
+    final jump =
+        from != null &&
+        const Distance().as(LengthUnit.Meter, from.position, target.position) >
+            _maxBlendMeters;
+    if (from == null || jump || widget.followAnimation == Duration.zero) {
+      _glide?.cancel();
+      _show(target, force: true);
+      return;
+    }
+    _glideFrom = from;
+    _glideTo = target;
+    _symbolSentAt = null;
+    _glideTicks = 0;
+    _glide?.cancel();
+    // tick zählt verpasste Perioden mit: unter Last springt das Gleiten,
+    // statt länger zu dauern.
+    _glide = Timer.periodic(_glideFrame, (t) {
+      _glideTicks = t.tick;
+      _onGlideTick();
+    });
+  }
+
+  void _onGlideTick() {
+    final from = _glideFrom;
+    final to = _glideTo;
+    if (from == null || to == null) return;
+    final t = math.min(
+      1.0,
+      _glideTicks *
+          _glideFrame.inMicroseconds /
+          widget.followAnimation.inMicroseconds,
+    );
+    if (t >= 1) _glide?.cancel();
+    _show(_Pose.lerp(from, to, t), force: t >= 1);
+  }
+
+  /// Setzt das Symbol auf [pose] und führt die Kamera nach, wenn sie folgt
+  /// und keine Geste läuft (jedes Bild). Das Symbol geht nur alle
+  /// [_symbolInterval] hinaus (außer [force], z. B. am Ende des Gleitens).
+  void _show(_Pose pose, {bool force = false}) {
+    _shown = pose;
     final id = _viewId;
     if (id == null) return;
-    final heading = _controller.heading ?? fix.headingDegrees;
-    _send(
-      MaplibreOverlay.position,
-      pointsGeoJson([
-        (fix.position.latitude, fix.position.longitude, 'position', heading),
-      ]),
-    );
-    if (!_controller.followPosition) return;
-    _zoom = followCameraZoom(
-      current: _zoom,
-      followZoom: _config.followZoom,
-      apply: _zoomOnFollow,
-      min: _config.minZoom,
-      max: _maxZoom,
-    );
-    _zoomOnFollow = false;
-    _center = fix.position;
+    final follow = _controller.followPosition;
+    final now = _glideFrame * _glideTicks;
+    final last = _symbolSentAt;
+    if (force || last == null || now - last >= _symbolInterval) {
+      _symbolSentAt = now;
+      _send(
+        MaplibreOverlay.position,
+        pointsGeoJson([
+          (
+            pose.position.latitude,
+            pose.position.longitude,
+            'position',
+            pose.heading,
+          ),
+        ]),
+      );
+    }
+    if (!follow || _gesturing) return;
+    _center = pose.position;
+    final headingUp = _controller.headingUp;
     _api.cameraPadded(
       id,
-      latitude: fix.position.latitude,
-      longitude: fix.position.longitude,
+      latitude: pose.position.latitude,
+      longitude: pose.position.longitude,
       zoom: _mlZoom,
-      bearing: _controller.headingUp ? (heading ?? 0) : 0,
-      padding: _controller.headingUp ? _anchorPadding : EdgeInsets.zero,
-      durationMs: widget.followAnimation.inMilliseconds.toDouble(),
+      bearing: headingUp ? (pose.heading ?? 0) : 0,
+      padding: headingUp ? _anchorPadding : EdgeInsets.zero,
     );
-    _controller.reportZoom(_zoom);
   }
 
   @override
@@ -488,7 +602,9 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   }
 
   void _onGesture(GesturePhase phase, Offset pan, double scale) {
+    if (phase == GesturePhase.begin) _gesturing = true;
     if (phase == GesturePhase.end) {
+      _gesturing = false;
       // MapLibre kennt den echten Zoom und die Mitte nach der Geste.
       Future<void>.delayed(const Duration(milliseconds: 300), _syncCamera);
     }

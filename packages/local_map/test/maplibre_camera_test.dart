@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,22 +8,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
 import 'package:local_map/local_map.dart';
 import 'package:local_map/src/services/maplibre_style.dart'
-    show maplibreZoomOffset;
+    show MaplibreOverlay, maplibreZoomOffset;
 import 'package:local_map/src/widgets/maplibre_renderer.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// One camera command as the renderer sent it.
 class _Cam {
-  _Cam(this.zoom, this.bearing, this.padding);
+  _Cam(this.zoom, this.bearing, this.padding, {this.lat = 0, this.ms = 0});
   final double zoom;
   final double bearing;
   final EdgeInsets padding;
+  final double lat;
+  final double ms;
 }
 
 /// Native side without a library: accepts everything, records the camera.
 class _FakeApi implements MaplibreNativeApi {
   final cams = <_Cam>[];
   final gestures = <double>[];
+
+  /// Latitudes of the position symbol, in the order they were sent.
+  final symbol = <double>[];
 
   @override
   bool register() => true;
@@ -52,7 +58,7 @@ class _FakeApi implements MaplibreNativeApi {
     double pitch = double.nan,
     double durationMs = 0,
   }) {
-    cams.add(_Cam(zoom, bearing, padding));
+    cams.add(_Cam(zoom, bearing, padding, lat: latitude, ms: durationMs));
     return true;
   }
 
@@ -73,7 +79,14 @@ class _FakeApi implements MaplibreNativeApi {
   @override
   bool setStyleJson(int viewId, String json) => true;
   @override
-  bool setGeoJson(int viewId, String sourceId, String geoJson) => true;
+  bool setGeoJson(int viewId, String sourceId, String geoJson) {
+    if (sourceId == MaplibreOverlay.position) {
+      final f = (jsonDecode(geoJson)['features'] as List).single as Map;
+      symbol.add((f['geometry']['coordinates'] as List)[1] as double);
+    }
+    return true;
+  }
+
   @override
   bool setStyleImage(
     int viewId,
@@ -132,6 +145,7 @@ void main() {
     WidgetTester tester, {
     required MapConfig config,
     String mbtiles = '/nonexistent.mbtiles',
+    Duration followAnimation = Duration.zero,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -144,7 +158,7 @@ void main() {
             controller: map,
             layerStyle: const MapLayerStyle(),
             navigationAnchor: 0.75,
-            followAnimation: Duration.zero,
+            followAnimation: followAnimation,
             onFailed: (e) => fail('renderer failed: $e'),
           ),
         ),
@@ -220,5 +234,133 @@ void main() {
     // 18 is above the limit: 17 (local_map) = 16 (MapLibre), not 14.
     expect(api.cams.last.zoom, 17 + maplibreZoomOffset);
     expect(map.zoom.value, 17);
+  });
+
+  group('gliding between fixes (0.13.1)', () {
+    const glide = Duration(milliseconds: 900);
+    // About 111 m apart: glides (more than 250 m would jump).
+    const a = LatLng(50.36, 9.42);
+    const b = LatLng(50.361, 9.42);
+
+    // The glide runs on a timer: the controller (and its GPS subscription)
+    // must live in the test's fake-async zone, not in setUp's.
+    void freshController() {
+      map.dispose();
+      map = LocalMapController(positionSource: gps);
+    }
+
+    Future<void> fix(WidgetTester tester, LatLng p) async {
+      gps.add(PositionFix(position: p, headingDegrees: 0, speedMps: 15));
+      await tester.pump();
+    }
+
+    testWidgets('following: car and camera glide together, frame by frame', (
+      tester,
+    ) async {
+      freshController();
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, followZoom: 16),
+        followAnimation: glide,
+      );
+      map.followPosition = true;
+      map.headingUp = false;
+      await fix(tester, a);
+      expect(api.symbol.last, a.latitude, reason: 'first fix: no glide');
+      expect(api.cams.last.lat, a.latitude);
+
+      await fix(tester, b);
+      await tester.pump(const Duration(milliseconds: 450));
+      final mid = api.symbol.last;
+      expect(mid, greaterThan(a.latitude + 0.0003));
+      expect(mid, lessThan(b.latitude - 0.0003));
+      // The camera sits on the car (the symbol lags at most 50 ms of the
+      // glide), without an animation of its own.
+      expect(api.cams.last.lat, closeTo(mid, 0.001 * 50 / 900 + 1e-9));
+      expect(api.cams.last.ms, 0);
+
+      // Camera at 60 Hz (18 in 300 ms), the symbol at most every 50 ms.
+      final cams = api.cams.length;
+      final sends = api.symbol.length;
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(api.cams.length - cams, inInclusiveRange(17, 19));
+      expect(api.symbol.length - sends, inInclusiveRange(5, 7));
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.symbol.last, b.latitude);
+      expect(api.cams.last.lat, b.latitude);
+    });
+
+    testWidgets('not following: the car glides, sent at most every 50 ms', (
+      tester,
+    ) async {
+      freshController();
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, followZoom: 16),
+        followAnimation: glide,
+      );
+      map.followPosition = false;
+      await fix(tester, a);
+      final cams = api.cams.length;
+      final sends = api.symbol.length;
+      await fix(tester, b);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final glided = api.symbol.sublist(sends);
+      // ~960 ms of frames at 60 Hz, but only about 20 symbol updates.
+      expect(glided.length, inInclusiveRange(10, 22));
+      expect(glided.last, b.latitude);
+      for (var i = 1; i < glided.length; i++) {
+        expect(glided[i], greaterThanOrEqualTo(glided[i - 1]));
+      }
+      expect(api.cams.length, cams, reason: 'camera stays where it is');
+    });
+
+    testWidgets('during a gesture the camera is left alone', (tester) async {
+      freshController();
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, followZoom: 16),
+        followAnimation: glide,
+      );
+      map.followPosition = true;
+      await fix(tester, a);
+      final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+      view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+      // A pinch does not end following (like flutter_map) ...
+      view.onGesture!(GesturePhase.update, Offset.zero, 1.2);
+      expect(map.followPosition, isTrue);
+      final cams = api.cams.length;
+      final sends = api.symbol.length;
+      await fix(tester, b);
+      await tester.pump(const Duration(milliseconds: 300));
+      // ... but the camera belongs to the fingers; the car keeps moving.
+      expect(api.cams.length, cams);
+      expect(api.symbol.length, greaterThan(sends));
+
+      view.onGesture!(GesturePhase.end, Offset.zero, 1);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(api.cams.length, greaterThan(cams), reason: 'follows again');
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a far jump is not glided', (tester) async {
+      freshController();
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, followZoom: 16),
+        followAnimation: glide,
+      );
+      map.followPosition = true;
+      await fix(tester, a);
+      const far = LatLng(50.40, 9.42); // ~4.4 km
+      await fix(tester, far);
+      expect(api.symbol.last, far.latitude);
+      expect(api.cams.last.lat, far.latitude);
+    });
   });
 }
