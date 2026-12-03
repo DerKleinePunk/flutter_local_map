@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -160,7 +161,6 @@ class _Pose {
 }
 
 class _MapLibreRendererState extends State<MapLibreRenderer>
-    with SingleTickerProviderStateMixin
     implements LocalMapViewHandle {
   /// Weiter springt die Position nicht gleitend (Tour von vorn, erster Fix
   /// nach langer Pause) - wie bei flutter_map.
@@ -203,7 +203,12 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// Gleiten zwischen zwei Fixes: Symbol und Kamera werden Bild für Bild aus
   /// derselben Pose gesetzt, linear wie bei flutter_map. (MapLibres eigene
   /// Kamerafahrt läuft mit Ease-out und ließ das Symbol springen.)
-  late final AnimationController _glide;
+  ///
+  /// Ein Timer statt eines Tickers: Die Karte zeichnet MapLibre, Flutter
+  /// müsste dafür kein Bild komponieren (jeep-pi: der Ticker kostete ~40 Prozentpunkte CPU).
+  Timer? _glide;
+  int _glideTicks = 0;
+  static const Duration _glideFrame = Duration(microseconds: 16667);
   _Pose? _glideFrom;
   _Pose? _glideTo;
   _Pose? _shown;
@@ -219,8 +224,6 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _maxZoom = _config.maxZoom;
     _zoom = _config.initialZoom;
     _center = _config.center ?? fallbackCenter;
-    _glide = AnimationController(vsync: this, duration: widget.followAnimation)
-      ..addListener(_onGlideTick);
     _controller.attachView(this);
     _controller.addListener(_pushOverlays);
     _loadStyle();
@@ -230,7 +233,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void dispose() {
     _controller.removeListener(_pushOverlays);
     _controller.detachView(this);
-    _glide.dispose();
+    _glide?.cancel();
     _ownedController?.dispose();
     super.dispose();
   }
@@ -519,22 +522,35 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         const Distance().as(LengthUnit.Meter, from.position, target.position) >
             _maxBlendMeters;
     if (from == null || jump || widget.followAnimation == Duration.zero) {
-      _glide.stop();
+      _glide?.cancel();
       _show(target, force: true);
       return;
     }
     _glideFrom = from;
     _glideTo = target;
-    _glide.duration = widget.followAnimation;
     _symbolSentAt = null;
-    _glide.forward(from: 0);
+    _glideTicks = 0;
+    _glide?.cancel();
+    // tick zählt verpasste Perioden mit: unter Last springt das Gleiten,
+    // statt länger zu dauern.
+    _glide = Timer.periodic(_glideFrame, (t) {
+      _glideTicks = t.tick;
+      _onGlideTick();
+    });
   }
 
   void _onGlideTick() {
     final from = _glideFrom;
     final to = _glideTo;
     if (from == null || to == null) return;
-    _show(_Pose.lerp(from, to, _glide.value), force: _glide.value >= 1);
+    final t = math.min(
+      1.0,
+      _glideTicks *
+          _glideFrame.inMicroseconds /
+          widget.followAnimation.inMicroseconds,
+    );
+    if (t >= 1) _glide?.cancel();
+    _show(_Pose.lerp(from, to, t), force: t >= 1);
   }
 
   /// Setzt das Symbol auf [pose] und führt die Kamera nach, wenn sie folgt
@@ -545,7 +561,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final id = _viewId;
     if (id == null) return;
     final follow = _controller.followPosition;
-    final now = _glide.lastElapsedDuration ?? Duration.zero;
+    final now = _glideFrame * _glideTicks;
     final last = _symbolSentAt;
     if (force || last == null || now - last >= _symbolInterval) {
       _symbolSentAt = now;

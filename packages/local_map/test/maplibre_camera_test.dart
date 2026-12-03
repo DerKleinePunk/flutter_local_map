@@ -242,16 +242,22 @@ void main() {
     const a = LatLng(50.36, 9.42);
     const b = LatLng(50.361, 9.42);
 
+    // The glide runs on a timer: the controller (and its GPS subscription)
+    // must live in the test's fake-async zone, not in setUp's.
+    void freshController() {
+      map.dispose();
+      map = LocalMapController(positionSource: gps);
+    }
+
     Future<void> fix(WidgetTester tester, LatLng p) async {
       gps.add(PositionFix(position: p, headingDegrees: 0, speedMps: 15));
-      await tester.pump();
-      // A started glide's ticker begins with the next frame.
       await tester.pump();
     }
 
     testWidgets('following: car and camera glide together, frame by frame', (
       tester,
     ) async {
+      freshController();
       await pumpMap(
         tester,
         config: MapConfig(maxZoom: 17, followZoom: 16),
@@ -273,13 +279,13 @@ void main() {
       expect(api.cams.last.lat, closeTo(mid, 0.001 * 50 / 900 + 1e-9));
       expect(api.cams.last.ms, 0);
 
-      // Camera every frame, the symbol at most every 50 ms.
+      // Camera at 60 Hz (18 in 300 ms), the symbol at most every 50 ms.
       final cams = api.cams.length;
       final sends = api.symbol.length;
       for (var i = 0; i < 30; i++) {
         await tester.pump(const Duration(milliseconds: 10));
       }
-      expect(api.cams.length - cams, 30);
+      expect(api.cams.length - cams, inInclusiveRange(17, 19));
       expect(api.symbol.length - sends, inInclusiveRange(5, 7));
 
       await tester.pump(const Duration(milliseconds: 300));
@@ -290,6 +296,7 @@ void main() {
     testWidgets('not following: the car glides, sent at most every 50 ms', (
       tester,
     ) async {
+      freshController();
       await pumpMap(
         tester,
         config: MapConfig(maxZoom: 17, followZoom: 16),
@@ -314,6 +321,7 @@ void main() {
     });
 
     testWidgets('during a gesture the camera is left alone', (tester) async {
+      freshController();
       await pumpMap(
         tester,
         config: MapConfig(maxZoom: 17, followZoom: 16),
@@ -341,6 +349,7 @@ void main() {
     });
 
     testWidgets('a far jump is not glided', (tester) async {
+      freshController();
       await pumpMap(
         tester,
         config: MapConfig(maxZoom: 17, followZoom: 16),
