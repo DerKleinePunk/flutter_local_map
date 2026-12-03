@@ -114,15 +114,33 @@ class MapLibreRenderer extends StatefulWidget {
   /// nächste [MapLibreRenderer] übernimmt sie mit Kacheln und Kamera.
   static const String mapKey = 'local_map';
 
+  /// So lange wartet die geparkte Karte auf die nächste Ansicht; danach gibt
+  /// das Plugin sie frei, und die nächste Ansicht bekommt eine leere Karte.
+  static const Duration keepAlive = Duration(minutes: 5);
+
   static MaplibreNativeApi _api = FfiMaplibreNativeApi();
+  static DateTime Function() _now = DateTime.now;
 
   /// Für Tests: eine eigene native Schnittstelle statt der Bibliothek, und
   /// keine geparkte Karte von vorher.
   @visibleForTesting
   static void debugUseApi(MaplibreNativeApi api) {
     _api = api;
+    _now = DateTime.now;
+    _forgetParkedMap();
+  }
+
+  /// Für Tests: die Uhr, an der die Parkzeit gemessen wird.
+  @visibleForTesting
+  static set debugClock(DateTime Function() now) => _now = now;
+
+  /// Die geparkte Karte gilt als weg: Stil, Kamera und Overlays gehen bei der
+  /// nächsten Ansicht wieder hinaus.
+  static void _forgetParkedMap() {
     _appliedStyle = null;
     _cameraPlaced = false;
+    _sentData.clear();
+    _parkedAt = null;
   }
 
   /// Ob die native Bibliothek da ist. Ob die Shell Platform Views kann,
@@ -135,6 +153,15 @@ class MapLibreRenderer extends StatefulWidget {
 
   /// Kamera schon einmal gesetzt: eine übernommene Karte behält ihre.
   static bool _cameraPlaced = false;
+
+  /// Zuletzt gesendete Overlay-Daten je Quelle. Sie liegen in der geparkten
+  /// Karte noch vor; eine übernommene Karte bekommt sie nicht noch einmal
+  /// (die Route bei jedem Seitenwechsel neu zu senden, ließ den Speicher auf
+  /// jeep-pi um ~170 MB je Stunde wachsen).
+  static final Map<String, String> _sentData = {};
+
+  /// Wann die letzte Ansicht ging und die Karte geparkt wurde.
+  static DateTime? _parkedAt;
 
   @override
   State<MapLibreRenderer> createState() => _MapLibreRendererState();
@@ -197,8 +224,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   bool _zoomOnFollow = true;
   LatLng? _center;
 
-  // Zuletzt gesendete Overlay-Daten, um Doppeltes zu sparen.
-  final Map<String, String> _sent = {};
+  Map<String, String> get _sent => MapLibreRenderer._sentData;
 
   /// Gleiten zwischen zwei Fixes: Symbol und Kamera werden Bild für Bild aus
   /// derselben Pose gesetzt, linear wie bei flutter_map. (MapLibres eigene
@@ -231,6 +257,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
 
   @override
   void dispose() {
+    if (_viewId != null) MapLibreRenderer._parkedAt = MapLibreRenderer._now();
     _controller.removeListener(_pushOverlays);
     _controller.detachView(this);
     _glide?.cancel();
@@ -300,7 +327,15 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
 
   void _onCreated(int id) {
     _viewId = id;
-    _sent.clear();
+    final parked = MapLibreRenderer._parkedAt;
+    MapLibreRenderer._parkedAt = null;
+    // Länger weg als die Parkzeit (mit Puffer): Das Plugin hat eine neue,
+    // leere Karte angelegt.
+    if (parked != null &&
+        MapLibreRenderer._now().difference(parked) >
+            MapLibreRenderer.keepAlive - const Duration(seconds: 15)) {
+      MapLibreRenderer._forgetParkedMap();
+    }
     _apply();
     _sendArrow(id);
   }
@@ -332,6 +367,8 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (MapLibreRenderer._appliedStyle != style) {
       _api.setStyleJson(id, style);
       MapLibreRenderer._appliedStyle = style;
+      // Ein neuer Stil bringt leere Overlay-Quellen mit.
+      _sent.clear();
     }
     _pushOverlays();
     if (!MapLibreRenderer._cameraPlaced) {
@@ -661,6 +698,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
           longitude: c.longitude,
           zoom: _mlZoom,
           mapKey: MapLibreRenderer.mapKey,
+          keepAlive: MapLibreRenderer.keepAlive,
           api: _api,
           onCreated: _onCreated,
           onError: _fail,

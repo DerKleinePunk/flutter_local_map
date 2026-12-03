@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.1
+
+- **MapLibre: Seitenwechsel ohne doppelte Daten.** Übernimmt eine neue
+  Ansicht die geparkte Karte, gehen Route, Verkehr und Punkte nicht noch
+  einmal hinaus (sie liegen in der Karte noch vor). Bisher wurde bei jedem
+  Wechsel die ganze Route neu gesendet; mit Route und Seitenwechseln wuchs
+  der Speicher auf jeep-pi um ~170 MB je Stunde.
+- **MapLibre: nach langer Pause wieder vollständig.** War die Karte länger
+  als die Parkzeit (`MapLibreRenderer.keepAlive`, 5 min) nicht zu sehen, legt
+  das Plugin eine neue an; dann gehen Stil, Kamera und Overlays wieder hinaus
+  (bisher blieb der Stil aus).
+
 ## 0.14.0
 
 - **MapLibre: Schwung nach dem Wischen.** Mit `ihs_maplibre_view` v0.2.0

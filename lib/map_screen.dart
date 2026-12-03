@@ -137,6 +137,8 @@ class _MapScreenState extends State<MapScreen> {
   /// Haengt die Karte LOCAL_MAP_BENCH_CYCLES-mal (Vorgabe 30) aus und wieder
   /// ein, je LOCAL_MAP_BENCH_PERIOD_S Sekunden (Vorgabe 8) sichtbar und
   /// halb so lange weg, und schreibt nach jedem Aushaengen den RSS ins Log.
+  /// Mit LOCAL_MAP_BENCH_ROUTE=tour liegt dabei die Demo-Tour als Route,
+  /// mit LOCAL_MAP_BENCH_DRIVE=1 faehrt sie dabei.
   /// Waechst er von Runde zu Runde, bleibt beim Abbau der Karte etwas liegen.
   Future<void> _runRemountBench({required bool exitWhenDone}) async {
     final cycles =
@@ -150,6 +152,30 @@ class _MapScreenState extends State<MapScreen> {
           8,
     );
     int rssMb() => ProcessInfo.currentRss >> 20;
+    // LOCAL_MAP_BENCH_ROUTE=tour: die Demo-Tour vorher als Route zeigen, so
+    // wie in Carnine2 eine Route über die Seitenwechsel hinweg liegt.
+    if (Platform.environment['LOCAL_MAP_BENCH_ROUTE'] == 'tour') {
+      _gpsLoadedFixes = await _gpsSimulator.loadDefaultTourFile(
+        candidatePaths: widget.config.gpsTourFilePaths,
+      );
+      await _showTourAsRoute();
+      debugPrint(
+        '[remount] Route aus der Tour: ${_map.routePoints.length} Punkte',
+      );
+    }
+    // LOCAL_MAP_BENCH_DRIVE=1: dabei faehrt die Tour, die Karte folgt - nach
+    // jedem Einhaengen steht das Fahrzeug woanders (wie Carnine2 im Auto).
+    if (Platform.environment['LOCAL_MAP_BENCH_DRIVE'] == '1') {
+      if (_gpsLoadedFixes == 0) {
+        _gpsLoadedFixes = await _gpsSimulator.loadDefaultTourFile(
+          candidatePaths: widget.config.gpsTourFilePaths,
+        );
+      }
+      _map.followPosition = true;
+      _map.headingUp = true;
+      _gpsSimulator.start(loop: true);
+      debugPrint('[remount] Fahrt: Tour mit $_gpsLoadedFixes Fixen');
+    }
     debugPrint('[remount] Start, $cycles Runden, RSS ${rssMb()} MB');
     for (var i = 1; i <= cycles; i++) {
       await Future<void>.delayed(period);
