@@ -268,17 +268,21 @@ void main() {
       final mid = api.symbol.last;
       expect(mid, greaterThan(a.latitude + 0.0003));
       expect(mid, lessThan(b.latitude - 0.0003));
-      // The camera sits on the car, without an animation of its own.
-      expect(api.cams.last.lat, mid);
+      // The camera sits on the car (the symbol lags at most 50 ms of the
+      // glide), without an animation of its own.
+      expect(api.cams.last.lat, closeTo(mid, 0.001 * 50 / 900 + 1e-9));
       expect(api.cams.last.ms, 0);
 
-      final before = api.cams.length;
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
+      // Camera every frame, the symbol at most every 50 ms.
+      final cams = api.cams.length;
+      final sends = api.symbol.length;
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
       }
-      expect(api.cams.length - before, greaterThanOrEqualTo(9));
+      expect(api.cams.length - cams, 30);
+      expect(api.symbol.length - sends, inInclusiveRange(5, 7));
 
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 300));
       expect(api.symbol.last, b.latitude);
       expect(api.cams.last.lat, b.latitude);
     });

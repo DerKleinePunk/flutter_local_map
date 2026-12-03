@@ -166,8 +166,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// nach langer Pause) - wie bei flutter_map.
   static const double _maxBlendMeters = 250;
 
-  /// Folgt die Kamera nicht, wird das gleitende Symbol höchstens so oft
-  /// gesendet (jede GeoJSON-Änderung kostet MapLibre etwas).
+  /// Das gleitende Symbol geht höchstens so oft hinaus: jede GeoJSON-Änderung
+  /// kostet MapLibre spürbar (jeep-pi: 60 je Sekunde kosteten deutlich CPU).
+  /// Beim Folgen weicht es so höchstens um eine Fahrstrecke von 50 ms von der
+  /// Kameramitte ab, bei 15 m/s und Zoom 16 etwa ein halbes Pixel.
   static const Duration _symbolInterval = Duration(milliseconds: 50);
 
   MaplibreNativeApi get _api => MapLibreRenderer._api;
@@ -536,7 +538,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   }
 
   /// Setzt das Symbol auf [pose] und führt die Kamera nach, wenn sie folgt
-  /// und keine Geste läuft. Folgt sie nicht, geht das Symbol nur alle
+  /// und keine Geste läuft (jedes Bild). Das Symbol geht nur alle
   /// [_symbolInterval] hinaus (außer [force], z. B. am Ende des Gleitens).
   void _show(_Pose pose, {bool force = false}) {
     _shown = pose;
@@ -545,7 +547,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final follow = _controller.followPosition;
     final now = _glide.lastElapsedDuration ?? Duration.zero;
     final last = _symbolSentAt;
-    if (force || follow || last == null || now - last >= _symbolInterval) {
+    if (force || last == null || now - last >= _symbolInterval) {
       _symbolSentAt = now;
       _send(
         MaplibreOverlay.position,
