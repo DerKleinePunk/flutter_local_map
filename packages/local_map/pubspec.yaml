@@ -1,6 +1,6 @@
 name: local_map
 description: "Offline-Kartendarstellung (MBTiles Raster/Vektor, Geocoding, Valhalla-Routing) als wiederverwendbares Flutter-Package."
-version: 0.13.1
+version: 0.14.0
 
 # Private Bibliothek - nicht fuer pub.dev gedacht.
 publish_to: 'none'
@@ -26,7 +26,7 @@ dependencies:
   ihs_maplibre_view:
     git:
       url: https://github.com/DerKleinePunk/ihs_maplibre_view
-      ref: v0.1.0
+      ref: v0.2.0
 
   # File system and downloads
   path_provider: ^2.1.4

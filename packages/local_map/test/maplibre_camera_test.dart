@@ -71,6 +71,8 @@ class _FakeApi implements MaplibreNativeApi {
     double scale = 1,
     double anchorX = 0,
     double anchorY = 0,
+    double velocityX = 0,
+    double velocityY = 0,
   }) {
     gestures.add(scale);
     return true;
@@ -345,7 +347,8 @@ void main() {
       view.onGesture!(GesturePhase.end, Offset.zero, 1);
       await tester.pump(const Duration(milliseconds: 16));
       expect(api.cams.length, greaterThan(cams), reason: 'follows again');
-      await tester.pump(const Duration(seconds: 1));
+      // The camera is read back after the gesture and after the glide.
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('a far jump is not glided', (tester) async {

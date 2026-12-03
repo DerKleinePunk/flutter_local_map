@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- **MapLibre: Schwung nach dem Wischen.** Mit `ihs_maplibre_view` v0.2.0
+  gleitet die Karte nach dem Loslassen aus wie bei flutter_map (MapLibres
+  Reibung); ein neuer Finger stoppt sie. Der Kamera-Abgleich läuft auch nach
+  dem Ausgleiten.
+- **MapLibre: Beschriftungen ohne Einblenden.** `buildMaplibreStyle` setzt
+  `transition.duration` (`fadeMs`, Vorgabe 0 statt MapLibres 300 ms); beim
+  Schieben wirkt die Karte so weniger „nachladend“.
+
 ## 0.13.1
 
 - **MapLibre: Fahrzeug gleitet.** Symbol und Kamera folgen einem neuen Fix
