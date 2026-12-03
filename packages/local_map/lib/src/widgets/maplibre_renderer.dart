@@ -167,7 +167,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   static const double _maxBlendMeters = 250;
 
   /// Das gleitende Symbol geht höchstens so oft hinaus: jede GeoJSON-Änderung
-  /// kostet MapLibre spürbar (jeep-pi: 60 je Sekunde kosteten deutlich CPU).
+  /// lässt MapLibre die Quelle neu aufbereiten.
   /// Beim Folgen weicht es so höchstens um eine Fahrstrecke von 50 ms von der
   /// Kameramitte ab, bei 15 m/s und Zoom 16 etwa ein halbes Pixel.
   static const Duration _symbolInterval = Duration(milliseconds: 50);

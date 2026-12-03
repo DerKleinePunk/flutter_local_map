@@ -3,11 +3,12 @@
 ## 0.13.1
 
 - **MapLibre: Fahrzeug gleitet.** Symbol und Kamera folgen einem neuen Fix
-  jetzt gemeinsam, Bild für Bild und linear über `followAnimation`, wie bei
-  flutter_map. Bisher sprang das Symbol sofort, und MapLibre zog die Kamera
-  mit eigener Ease-out-Fahrt nach; bei Fahrt sah das wie Hüpfen aus. Folgt
-  die Kamera nicht, geht das Symbol höchstens alle 50 ms hinaus. Sprünge
-  über 250 m werden nicht übergeblendet.
+  jetzt gemeinsam und linear über `followAnimation`, wie bei flutter_map.
+  Bisher sprang das Symbol sofort, und MapLibre zog die Kamera mit eigener
+  Ease-out-Fahrt nach; bei Fahrt sah das wie Hüpfen aus. Die Kamera wird
+  60-mal je Sekunde per Timer gesetzt (kein Ticker, Flutter zeichnet dafür
+  kein Bild; CPU auf jeep-pi wie 0.13.0), das Symbol höchstens alle 50 ms.
+  Sprünge über 250 m werden nicht übergeblendet.
 - **MapLibre: Gesten haben Vorrang.** Solange ein Finger auf der Karte
   liegt, bewegt das Folgen die Kamera nicht; danach folgt sie wieder (wenn
   die Geste das Folgen nicht beendet hat).
