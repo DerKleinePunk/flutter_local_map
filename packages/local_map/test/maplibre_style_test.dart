@@ -60,6 +60,23 @@ void main() {
     expect(s['glyphs'], 'https://example.org/{fontstack}/{range}.pbf');
   });
 
+  test('the position source is cut only up to zoom 12', () {
+    final s = buildMaplibreStyle(
+      _style(),
+      mbtilesPath: '/x.mbtiles',
+      overlay: _overlay,
+    );
+    final sources = s['sources'] as Map;
+    expect(
+      (sources[MaplibreOverlay.position] as Map)['maxzoom'],
+      maplibrePositionMaxZoom,
+    );
+    expect(
+      (sources[MaplibreOverlay.route] as Map).containsKey('maxzoom'),
+      isFalse,
+    );
+  });
+
   test('labels show at once: transition 0 unless asked otherwise', () {
     final s = buildMaplibreStyle(
       {
