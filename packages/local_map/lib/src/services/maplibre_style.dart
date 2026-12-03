@@ -172,6 +172,10 @@ String maplibreColor(Color c) {
 ///   `text-font` die Schrift [textFont].
 /// * [zoomShift] verschiebt die Zoomschwellen aller Ebenen
 ///   ([maplibreZoomOffset]).
+/// * [fadeMs] wird die Übergangsdauer des Stils (`transition`). MapLibre
+///   blendet damit auch neu platzierte Beschriftungen ein (Vorgabe 300 ms);
+///   0 zeigt sie sofort, beim Schieben wirkt die Karte so weniger
+///   „nachladend“.
 /// * Für Route, Verkehr, Punkte und die eigene Position kommen leere
 ///   GeoJSON-Quellen ([MaplibreOverlay]) mit Ebenen dazu: Route und Verkehr
 ///   unter der ersten Beschriftungsebene, Punkte und Position ganz oben.
@@ -183,6 +187,7 @@ Map<String, dynamic> buildMaplibreStyle(
   List<String> textFont = maplibreDefaultTextFont,
   required MaplibreOverlayStyle overlay,
   double zoomShift = 0,
+  int fadeMs = 0,
   Set<String> mainSourceAliases = const {
     'openmaptiles',
     'versatiles-shortbread',
@@ -239,6 +244,7 @@ Map<String, dynamic> buildMaplibreStyle(
   }
   out['sources'] = sources;
   if (glyphs != null) out['glyphs'] = glyphs;
+  out['transition'] = {'duration': fadeMs, 'delay': 0};
 
   final w = overlay.routeWidth;
   final lineLayers = <Map<String, dynamic>>[

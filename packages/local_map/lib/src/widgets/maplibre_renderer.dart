@@ -605,8 +605,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (phase == GesturePhase.begin) _gesturing = true;
     if (phase == GesturePhase.end) {
       _gesturing = false;
-      // MapLibre kennt den echten Zoom und die Mitte nach der Geste.
+      // MapLibre kennt den echten Zoom und die Mitte nach der Geste, und
+      // noch einmal, wenn die Karte ausgeglitten ist (Schwung, ~1 s).
       Future<void>.delayed(const Duration(milliseconds: 300), _syncCamera);
+      Future<void>.delayed(const Duration(milliseconds: 1500), _syncCamera);
     }
     if (phase == GesturePhase.update) {
       // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).

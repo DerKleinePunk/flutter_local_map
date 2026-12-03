@@ -60,6 +60,25 @@ void main() {
     expect(s['glyphs'], 'https://example.org/{fontstack}/{range}.pbf');
   });
 
+  test('labels show at once: transition 0 unless asked otherwise', () {
+    final s = buildMaplibreStyle(
+      {
+        ..._style(),
+        'transition': {'duration': 300},
+      },
+      mbtilesPath: '/x.mbtiles',
+      overlay: _overlay,
+    );
+    expect(s['transition'], {'duration': 0, 'delay': 0});
+    final slow = buildMaplibreStyle(
+      _style(),
+      mbtilesPath: '/x.mbtiles',
+      overlay: _overlay,
+      fadeMs: 150,
+    );
+    expect(slow['transition'], {'duration': 150, 'delay': 0});
+  });
+
   test('keeps extra sources with their files and sets glyphs', () {
     final s = buildMaplibreStyle(
       _style(),
