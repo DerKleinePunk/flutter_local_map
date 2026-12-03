@@ -78,10 +78,19 @@ class _FakeApi implements MaplibreNativeApi {
     return true;
   }
 
+  /// How often the style and each GeoJSON source were sent.
+  int styles = 0;
+  final geoJson = <String, int>{};
+
   @override
-  bool setStyleJson(int viewId, String json) => true;
+  bool setStyleJson(int viewId, String json) {
+    styles++;
+    return true;
+  }
+
   @override
   bool setGeoJson(int viewId, String sourceId, String geoJson) {
+    this.geoJson[sourceId] = (this.geoJson[sourceId] ?? 0) + 1;
     if (sourceId == MaplibreOverlay.position) {
       final f = (jsonDecode(geoJson)['features'] as List).single as Map;
       symbol.add((f['geometry']['coordinates'] as List)[1] as double);
@@ -364,6 +373,77 @@ void main() {
       await fix(tester, far);
       expect(api.symbol.last, far.latitude);
       expect(api.cams.last.lat, far.latitude);
+    });
+  });
+
+  group('taking over the parked map (0.14.1)', () {
+    const route = RoutingResult(
+      geometry: [
+        RoutingPoint(lat: 50.36, lon: 9.42),
+        RoutingPoint(lat: 50.37, lon: 9.43),
+      ],
+      distanceMeters: 1500,
+      durationSeconds: 120,
+      maneuvers: [],
+    );
+
+    Future<void> leave(WidgetTester tester) async {
+      // Another page: the renderer goes, the native map is parked.
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+    }
+
+    testWidgets('a page change sends neither style nor route again', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 3, 13);
+      MapLibreRenderer.debugClock = () => now;
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.setRoute(route);
+      await tester.pump();
+      expect(api.styles, 1);
+      final routes = api.geoJson[MaplibreOverlay.route]!;
+
+      for (var i = 0; i < 3; i++) {
+        await leave(tester);
+        now = now.add(const Duration(seconds: 8));
+        await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      }
+      expect(api.styles, 1, reason: 'the parked map keeps its style');
+      expect(
+        api.geoJson[MaplibreOverlay.route],
+        routes,
+        reason: 'and its route data',
+      );
+
+      // A new route still goes out.
+      map.setRoute(null);
+      await tester.pump();
+      expect(api.geoJson[MaplibreOverlay.route], routes + 1);
+    });
+
+    testWidgets('after the keep-alive the new map gets everything again', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 3, 13);
+      MapLibreRenderer.debugClock = () => now;
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.setRoute(route);
+      await tester.pump();
+      final cams = api.cams.length;
+      final routes = api.geoJson[MaplibreOverlay.route]!;
+
+      await leave(tester);
+      now = now.add(MapLibreRenderer.keepAlive + const Duration(seconds: 1));
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+
+      expect(api.styles, 2, reason: 'fresh map: style again');
+      expect(
+        api.geoJson[MaplibreOverlay.route],
+        routes + 1,
+        reason: 'route again',
+      );
+      expect(api.cams.length, greaterThan(cams), reason: 'camera again');
     });
   });
 }
