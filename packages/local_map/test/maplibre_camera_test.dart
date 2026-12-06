@@ -304,7 +304,7 @@ void main() {
       expect(api.cams.last.lat, b.latitude);
     });
 
-    testWidgets('not following: the car glides, sent at most every 50 ms', (
+    testWidgets('not following: the car glides, sent at most every 200 ms', (
       tester,
     ) async {
       freshController();
@@ -322,8 +322,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
       }
       final glided = api.symbol.sublist(sends);
-      // ~960 ms of frames at 60 Hz, but only about 20 symbol updates.
-      expect(glided.length, inInclusiveRange(10, 22));
+      // ~960 ms of frames at 60 Hz, but only about 5 symbol updates: each
+      // one makes MapLibre place all labels again.
+      expect(glided.length, inInclusiveRange(4, 7));
       expect(glided.last, b.latitude);
       for (var i = 1; i < glided.length; i++) {
         expect(glided[i], greaterThanOrEqualTo(glided[i - 1]));

@@ -199,6 +199,11 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// Kameramitte ab, bei 15 m/s und Zoom 16 etwa ein halbes Pixel.
   static const Duration _symbolInterval = Duration(milliseconds: 50);
 
+  /// Folgt die Kamera nicht (Karte geschoben), reicht das Symbol seltener:
+  /// Jede Änderung lässt MapLibre die Beschriftungen neu platzieren, und das
+  /// kostet beim Ausgleiten Bilder (jeep-pi: Lücken über 100 ms).
+  static const Duration _symbolIntervalFree = Duration(milliseconds: 200);
+
   MaplibreNativeApi get _api => MapLibreRenderer._api;
 
   LocalMapController? _ownedController;
@@ -600,7 +605,8 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final follow = _controller.followPosition;
     final now = _glideFrame * _glideTicks;
     final last = _symbolSentAt;
-    if (force || last == null || now - last >= _symbolInterval) {
+    final interval = follow ? _symbolInterval : _symbolIntervalFree;
+    if (force || last == null || now - last >= interval) {
       _symbolSentAt = now;
       _send(
         MaplibreOverlay.position,

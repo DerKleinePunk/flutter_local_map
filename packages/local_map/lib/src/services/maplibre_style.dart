@@ -179,6 +179,10 @@ String maplibreColor(Color c) {
 /// * Für Route, Verkehr, Punkte und die eigene Position kommen leere
 ///   GeoJSON-Quellen ([MaplibreOverlay]) mit Ebenen dazu: Route und Verkehr
 ///   unter der ersten Beschriftungsebene, Punkte und Position ganz oben.
+/// Höchste Zoomstufe, für die MapLibre die Quelle des Fahrzeugs zerlegt
+/// (darüber vergrößert). 12 hält den Punkt auf ~1 m genau.
+const double maplibrePositionMaxZoom = 12;
+
 Map<String, dynamic> buildMaplibreStyle(
   Map<String, dynamic> style, {
   required String mbtilesPath,
@@ -240,6 +244,12 @@ Map<String, dynamic> buildMaplibreStyle(
     sources[id] = {
       'type': 'geojson',
       'data': {'type': 'FeatureCollection', 'features': <Object>[]},
+      // Das Fahrzeug ändert sich bis zu 20-mal je Sekunde. MapLibre zerlegt
+      // eine GeoJSON-Quelle bei jeder Änderung in alle sichtbaren Kacheln
+      // (bei Zoom 16 ~15); bis Zoom 12 und darüber vergrößert sind es ein
+      // bis zwei. Auf jeep-pi: 300 statt 20 Kachel-Ereignisse je Sekunde,
+      // CPU 213 % und Bildlücken über 100 ms beim Wischen.
+      if (id == MaplibreOverlay.position) 'maxzoom': maplibrePositionMaxZoom,
     };
   }
   out['sources'] = sources;
