@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.2
+
+- **MapLibre: Speicherleck behoben.** `ihs_maplibre_view` v0.2.1 holt
+  MapLibre Native aus dem eigenen Fork (maplibre-native-ffi
+  v0.202611.0-carnine.1). Darin ist ein Fehler im Puffer-Pool für
+  Uniform-Blöcke korrigiert, der auf dem Raspberry Pi 4 je Stunde rund
+  300 MB Speicher belegte (54-min-Tour auf jeep-pi: 173 → 217 MB statt
+  167 → 485 MB).
+- **MapLibre: weniger CPU mit fahrendem Fahrzeug.** Die Fahrzeugquelle wird
+  nur bis Zoom 12 in Kacheln zerlegt (bisher in jede sichtbare Kachel, bis
+  20-mal je Sekunde), und ohne Folgen geht die Position nur alle 200 ms
+  hinaus. Das soll das Hängen beim Schwung nach dem Wischen beheben
+  (im echten Frontend noch nicht bestätigt).
+
 ## 0.14.1
 
 - **MapLibre: Seitenwechsel ohne doppelte Daten.** Übernimmt eine neue
