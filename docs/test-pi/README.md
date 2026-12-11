@@ -145,3 +145,4 @@ Stunden.
 | 01.12.2026 | `libegl-dev`, `libgles-dev` | MapLibre-Probe: EGLImage-Weg des Platform-View-Plugins auf dem Pi bauen. Rückweg: `apt purge libegl-dev libgles-dev` |
 | 11.12.2026 | `smartmontools` (`smartctl`; der Dienst `smartd` hat sich dabei selbst eingeschaltet) | Zustand der NVMe-SSD hinter dem RTL9210-Gehäuse nach hartem Ausschalten prüfen: `sudo smartctl -H -A -d sntrealtek /dev/sda`. Rückweg: `apt purge smartmontools` |
 | 11.12.2026 | `/etc/cloud/cloud-init.disabled` angelegt (Michael im Fenster) | cloud-init aus dem Imager-Image lief bei jedem Start mit und meldete „Failed to start NetworkManager-wait-online“, wenn das Netz fehlte. Rückweg: Datei löschen |
+| 11.12.2026 | `rpi-connect-lite` entfernt (`apt purge`, Michael 0819) | Cloud-Fernzugang aus dem Raspberry-Pi-Image, war schon deaktiviert, wird nicht gebraucht. Rückweg: `apt install rpi-connect-lite` |
