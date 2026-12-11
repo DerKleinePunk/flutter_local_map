@@ -143,3 +143,4 @@ Stunden.
 | 01.12.2026 | venv `~/fnb58-venv` und Messdateien entfernt (gesichert auf dem Share `anhaenge/usb-strom/fnb58-2026-11-27/`) | Messung fertig, FNB58 abgezogen. `rtl-sdr` bleibt |
 | 01.12.2026 | `libgbm-dev`, `libdrm-dev`, `libglib2.0-dev`; Ordner `~/maplibre-probe` (MapLibre-Native-Bibliotheken, Glyphen, Messskripte) | MapLibre-Probe Stufe 2: Platform-View-Plugin direkt auf dem Pi bauen. Rückweg: `apt purge libgbm-dev libdrm-dev libglib2.0-dev`, `rm -r ~/maplibre-probe` |
 | 01.12.2026 | `libegl-dev`, `libgles-dev` | MapLibre-Probe: EGLImage-Weg des Platform-View-Plugins auf dem Pi bauen. Rückweg: `apt purge libegl-dev libgles-dev` |
+| 11.12.2026 | `smartmontools` (`smartctl`; der Dienst `smartd` hat sich dabei selbst eingeschaltet) | Zustand der NVMe-SSD hinter dem RTL9210-Gehäuse nach hartem Ausschalten prüfen: `sudo smartctl -H -A -d sntrealtek /dev/sda`. Rückweg: `apt purge smartmontools` |
