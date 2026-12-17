@@ -709,6 +709,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
           onCreated: _onCreated,
           onError: _fail,
           onGesture: _onGesture,
+          // Drag pans, two fingers only zoom, around the screen centre (the
+          // vehicle marker sits there when following).
+          pinchPan: false,
+          zoomAtCenter: true,
           unavailable: ColoredBox(color: background ?? Colors.black),
         );
       },

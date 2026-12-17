@@ -237,8 +237,8 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "v0.2.1"
-      resolved-ref: "24f2ef057069ed96348a77117569f6a0b3ae06a9"
+      ref: "feature/mln-rs"
+      resolved-ref: bf9aa9859e8a3d32b17dc4c9dfc003ff5f4739d8
       url: "https://github.com/DerKleinePunk/ihs_maplibre_view"
     source: git
     version: "0.2.1"

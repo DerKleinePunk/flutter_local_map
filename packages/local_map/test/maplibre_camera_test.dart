@@ -113,6 +113,17 @@ class _FakeApi implements MaplibreNativeApi {
   ViewStatus? status(int viewId) => null;
   @override
   MapCamera? getCamera(int viewId) => null;
+  @override
+  bool get pointerInput => false;
+  @override
+  bool pointer(
+    int viewId,
+    PointerPhase phase,
+    int pointer,
+    double x,
+    double y, {
+    bool touch = true,
+  }) => false;
 }
 
 class _Positions implements PositionSource {
