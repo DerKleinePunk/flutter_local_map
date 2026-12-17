@@ -13,7 +13,7 @@ dependencies:
     sdk: flutter
 
   # Map dependencies
-  flutter_map: ^8.3.0
+  flutter_map: ^8.4.0
   flutter_map_mbtiles: ^1.0.4
   vector_map_tiles_mbtiles: ^1.2.0
   # Kommt per Override aus dem Fork (panBuffer, rasterTileScale).
