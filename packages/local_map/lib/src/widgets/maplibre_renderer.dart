@@ -443,8 +443,24 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
             MapLibreRenderer.keepAlive - const Duration(seconds: 15)) {
       MapLibreRenderer._forgetParkedMap();
     }
+    if (MapLibreRenderer._cameraPlaced) _adoptCamera(id);
     _apply();
     _sendArrow(id);
+  }
+
+  /// Die geparkte Karte behält ihre Kamera. Ohne das stand hier noch der
+  /// Startwert aus der Konfiguration: Beim Folgen sprang der Zoom bei jedem
+  /// Seitenwechsel auf followZoom, ohne Folgen meldete die Ansicht einen
+  /// falschen Zoom, und "Norden oben" drehte zum Startpunkt (#12).
+  void _adoptCamera(int id) {
+    final cam = _api.getCamera(id);
+    if (cam == null) return;
+    _zoom = (cam.zoom - maplibreZoomOffset).clamp(_minZoom, _maxZoom);
+    _center = LatLng(cam.latitude, cam.longitude);
+    // Den Folge-Zoom hatte die Karte schon; was der Nutzer danach gezoomt
+    // hat, bleibt.
+    _zoomOnFollow = false;
+    _controller.reportZoom(_zoom);
   }
 
   Future<void> _sendArrow(int id) async {

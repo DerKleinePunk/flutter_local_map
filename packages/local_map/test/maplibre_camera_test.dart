@@ -562,6 +562,36 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('the parked map keeps its zoom and centre (#12)', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 3, 13);
+      MapLibreRenderer.debugClock = () => now;
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.followPosition = true;
+      await drive(tester, 0);
+      expect(api.cams.last.zoom, 16 + maplibreZoomOffset);
+
+      // The user zoomed to 13 (local_map) before leaving.
+      api.native = const MapCamera(
+        latitude: 50.5,
+        longitude: 9.5,
+        zoom: 13 + maplibreZoomOffset,
+        bearing: 0,
+        pitch: 0,
+      );
+      await leave(tester);
+      now = now.add(const Duration(seconds: 8));
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      expect(map.zoom.value, 13);
+      await drive(tester, 0);
+      expect(
+        api.cams.last.zoom,
+        13 + maplibreZoomOffset,
+        reason: 'following keeps the zoom, it does not jump to followZoom',
+      );
+    });
+
     testWidgets('a page change sends neither style nor route again', (
       tester,
     ) async {
