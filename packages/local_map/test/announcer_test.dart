@@ -183,6 +183,52 @@ void main() {
     ]);
   });
 
+  test('Schnell, dann gebremst: nach 400 m kommt nicht noch 300 m (#23)', () {
+    // Landstrasse mit 90 km/h, bei 400 m vor der Ecke die Ansage, dann
+    // unter die Schwelle gebremst: 300 m sagte dasselbe noch einmal.
+    final positions = <double>[
+      0,
+      300,
+      600,
+      610,
+      650,
+      700,
+      710,
+      750,
+      850,
+      920,
+      960,
+    ];
+    final speeds = <double>[25, 25, 25, 25, 15, 15, 15, 15, 15, 15, 15];
+    final spoken = _spoken(_drive(positions: positions, speeds: speeds));
+    expect(
+      spoken.where((t) => t.startsWith('In 400 Metern rechts')),
+      hasLength(1),
+    );
+    expect(spoken.where((t) => t.startsWith('In 300 Metern')), isEmpty);
+    expect(spoken.last, 'Rechts auf Amthof abbiegen. Dann das Ziel.');
+  });
+
+  test('ein einzelner Fix voraus schaltet die Ecke nicht stumm (#21)', () {
+    final positions = <double>[0, 200, 400, 650, 1500, 700, 800, 900, 960, 990];
+    final spoken = _spoken(_drive(positions: positions));
+    expect(spoken, contains('In 300 Metern rechts auf Amthof abbiegen.'));
+    expect(spoken.last, 'Rechts auf Amthof abbiegen. Dann das Ziel.');
+    expect(
+      spoken.where((t) => t.startsWith('In 300 Metern rechts')),
+      hasLength(1),
+    );
+  });
+
+  test('zwei Fixes voraus: das Manoever gilt als passiert', () {
+    final positions = <double>[0, 200, 650, 1500, 1510, 700, 800, 960, 990];
+    final spoken = _spoken(_drive(positions: positions));
+    expect(
+      spoken,
+      isNot(contains('Rechts auf Amthof abbiegen. Dann das Ziel.')),
+    );
+  });
+
   test('Tempoklasse wechselt: neues Prepare, Ansage war vorbereitet', () {
     // Bis 300 m Landstrasse, dann schnell: 400 m ist vorbei, 300 m gilt
     // nicht mehr - aber "jetzt" und die Ziel-Stufen passen.

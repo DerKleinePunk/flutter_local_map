@@ -4,9 +4,11 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
+import 'package:flutter_map/flutter_map.dart' show LatLngBounds;
 import 'package:latlong2/latlong.dart' show Distance, LatLng, LengthUnit;
 
 import '../api/position.dart';
@@ -14,10 +16,11 @@ import '../services/offline_geocoder.dart' show GeocoderResult;
 import '../config/map_config.dart';
 import '../controller/local_map_controller.dart';
 import '../navigation/heading_filter.dart' show shortestTurn;
+import '../navigation/route_traffic.dart' show RouteTraffic;
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
 import '../services/mbtiles_sources.dart'
-    show readMbtilesMaxZoom, resolveExtraSourcePath;
+    show readMbtilesInfo, resolveExtraSourcePath;
 import 'map_attribution.dart';
 import 'map_view.dart' show MapLayerStyle;
 
@@ -130,6 +133,10 @@ class MapLibreRenderer extends StatefulWidget {
     _forgetParkedMap();
   }
 
+  /// Für Tests: wie oft die Route als GeoJSON gebaut wurde.
+  @visibleForTesting
+  static int debugRouteBuilds = 0;
+
   /// Für Tests: die Uhr, an der die Parkzeit gemessen wird.
   @visibleForTesting
   static set debugClock(DateTime Function() now) => _now = now;
@@ -215,6 +222,14 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// mindestens bis [MapConfig.overzoomUntil] ([effectiveMaxZoom]).
   late double _maxZoom;
 
+  /// Niedrigste Zoomstufe wie bei flutter_map ([effectiveMinZoom]).
+  late double _minZoom;
+
+  /// Wohin die Kamera darf: Vorgabe oder Abdeckung der Kacheln. MapLibre
+  /// selbst kennt die Grenzen nicht; nach einer Geste holt [_syncCamera]
+  /// die Karte zurück.
+  LatLngBounds? _cameraBounds;
+
   int? _viewId;
   String? _styleJson;
   String? _error;
@@ -266,11 +281,70 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     super.initState();
     _config = widget.config ?? MapConfig.defaults;
     _maxZoom = _config.maxZoom;
+    _minZoom = math.min(_config.minZoom, _maxZoom);
     _zoom = _config.initialZoom;
     _center = _config.center ?? fallbackCenter;
     _controller.attachView(this);
     _controller.addListener(_pushOverlays);
     _loadStyle();
+  }
+
+  /// Farben, mit denen der Stil gebaut ist; ändert sich das Thema, wird er
+  /// neu gebaut.
+  ColorScheme? _styleScheme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scheme = _styleScheme;
+    if (scheme != null && scheme != Theme.of(context).colorScheme) {
+      _loadStyle();
+    }
+  }
+
+  /// Wie bei flutter_map: Controller, Konfiguration, Karte und Farben
+  /// dürfen sich ändern, ohne dass die Ansicht neu entsteht. Bisher blieb
+  /// alles beim Stand von initState - der Folge-Zoom aus den Optionen wirkte
+  /// erst nach einem Seitenwechsel (#13).
+  @override
+  void didUpdateWidget(MapLibreRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      final before = oldWidget.controller ?? _ownedController;
+      before?.removeListener(_pushOverlays);
+      before?.detachView(this);
+      if (widget.controller != null) {
+        _ownedController?.dispose();
+        _ownedController = null;
+      }
+      _controller.attachView(this);
+      _controller.addListener(_pushOverlays);
+      _pushOverlays();
+    }
+    final before = _config;
+    if (!identical(oldWidget.config, widget.config)) {
+      _config = widget.config ?? MapConfig.defaults;
+    }
+    final restyle =
+        oldWidget.mbtilesPath != widget.mbtilesPath ||
+        !identical(oldWidget.layerStyle, widget.layerStyle) ||
+        !listEquals(before.vectorStyleAssets, _config.vectorStyleAssets) ||
+        before.initialVectorStyleIndex != _config.initialVectorStyleIndex ||
+        !mapEquals(before.extraVectorSources, _config.extraVectorSources) ||
+        before.maplibreGlyphs != _config.maplibreGlyphs ||
+        before.maxZoom != _config.maxZoom ||
+        before.overzoomUntil != _config.overzoomUntil;
+    if (restyle) {
+      _error = null;
+      _loadStyle();
+    }
+    if (before.followZoom != _config.followZoom) {
+      // In den Optionen geändert: gleich zeigen, nicht erst beim nächsten
+      // Einschalten des Folgemodus.
+      _zoomOnFollow = true;
+      final fix = _controller.position;
+      if (fix != null && _controller.followPosition) positionChanged(fix);
+    }
   }
 
   @override
@@ -286,7 +360,11 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void _fail(String message) {
     if (_error != null) return;
     _error = message;
-    widget.onFailed(message);
+    // Nach dem Bild: Eine fehlende Datei fällt schon in initState auf, und
+    // der Gastgeber baut als Antwort um (setState mitten im Bauen).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _error == message) widget.onFailed(message);
+    });
   }
 
   Future<void> _loadStyle() async {
@@ -294,11 +372,43 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (path == null) return _fail('no mbtilesPath');
     final assets = _config.vectorStyleAssets;
     if (assets.isEmpty) return _fail('no vector style');
+    // Fehlt die Datei, ist sie kaputt oder Raster, zeigte MapLibre nur eine
+    // schwarze Fläche. Dann übernimmt flutter_map: Es meldet den Fehler
+    // richtig und kann Raster zeichnen (#15).
+    if (!File(path).existsSync()) return _fail('mbtiles missing: $path');
+    final info = readMbtilesInfo(path);
+    if (info == null) return _fail('mbtiles unreadable: $path');
+    final format = info.format;
+    if (format != null && format != 'pbf') {
+      return _fail('mbtiles format $format, MapLibre needs pbf');
+    }
     _maxZoom = effectiveMaxZoom(
-      fromMetadata: readMbtilesMaxZoom(path),
+      fromMetadata: info.maxZoom,
       configured: _config.maxZoom,
       overzoomUntil: _config.overzoomUntil,
     );
+    // Wie bei flutter_map; eine Übersichtskarte mit maxzoom unter minZoom
+    // darf die Grenzen nicht umdrehen.
+    _minZoom = math.min(
+      effectiveMinZoom(
+        fromMetadata: info.minZoom ?? _config.minZoom,
+        max: _maxZoom,
+        tiles: info.bounds,
+      ),
+      _maxZoom,
+    );
+    _cameraBounds = effectiveCameraBounds(
+      configured: _config.cameraBounds,
+      tiles: info.bounds,
+    );
+    if (!MapLibreRenderer._cameraPlaced) {
+      // Ohne Vorgabe die Mitte der Kacheln, nicht 0/0 im Atlantik (#16).
+      _center = centerWithinTiles(
+        configured: _config.center,
+        bounds: info.bounds,
+      );
+      _zoom = _zoom.clamp(_minZoom, _maxZoom);
+    }
     final asset = assets[_config.initialVectorStyleIndex % assets.length];
     try {
       final raw =
@@ -306,6 +416,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
               as Map<String, dynamic>;
       if (!mounted) return;
       final scheme = Theme.of(context).colorScheme;
+      _styleScheme = scheme;
       final s = widget.layerStyle;
       final style = buildMaplibreStyle(
         raw,
@@ -333,7 +444,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       _controller.reportMapState(
         isVectorMode: true,
         activeStyleName: asset.split('/').last,
-        minZoom: _config.minZoom,
+        minZoom: _minZoom,
         maxZoom: _maxZoom,
       );
       _controller.reportZoom(_zoom);
@@ -354,8 +465,24 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
             MapLibreRenderer.keepAlive - const Duration(seconds: 15)) {
       MapLibreRenderer._forgetParkedMap();
     }
+    if (MapLibreRenderer._cameraPlaced) _adoptCamera(id);
     _apply();
     _sendArrow(id);
+  }
+
+  /// Die geparkte Karte behält ihre Kamera. Ohne das stand hier noch der
+  /// Startwert aus der Konfiguration: Beim Folgen sprang der Zoom bei jedem
+  /// Seitenwechsel auf followZoom, ohne Folgen meldete die Ansicht einen
+  /// falschen Zoom, und "Norden oben" drehte zum Startpunkt (#12).
+  void _adoptCamera(int id) {
+    final cam = _api.getCamera(id);
+    if (cam == null) return;
+    _zoom = (cam.zoom - maplibreZoomOffset).clamp(_minZoom, _maxZoom);
+    _center = LatLng(cam.latitude, cam.longitude);
+    // Den Folge-Zoom hatte die Karte schon; was der Nutzer danach gezoomt
+    // hat, bleibt.
+    _zoomOnFollow = false;
+    _controller.reportZoom(_zoom);
   }
 
   Future<void> _sendArrow(int id) async {
@@ -406,6 +533,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     } else if (fix != null) {
       positionChanged(fix);
     }
+    _controller.viewReady(this);
   }
 
   void _send(String source, String data) {
@@ -419,22 +547,56 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     for (final p in l) (p.latitude, p.longitude),
   ];
 
+  /// Eingaben, aus denen die Overlays zuletzt gebaut wurden. Der Listener
+  /// läuft bei jedem Fix; Route und Verkehr neu zu kodieren kostete bei
+  /// einer langen Route jedes Mal eine große Zeichenkette im UI-Thread
+  /// (#17). Der Controller ersetzt die Listen, statt sie zu ändern.
+  List<LatLng>? _builtRoute;
+  RouteTraffic? _builtTraffic;
+  MapLayerStyle? _builtTrafficStyle;
+  (GeocoderResult?, GeocoderResult?, GeocoderResult?)? _builtPoints;
+
   void _pushOverlays() {
     if (_viewId == null || _styleJson == null) return;
     final c = _controller;
-    _send(MaplibreOverlay.route, lineGeoJson(_pts(c.routePoints)));
+    final route = c.routePoints;
+    // Nach einem neuen Stil (leere Quellen) ist _sent leer: dann neu senden.
+    final routeChanged = !identical(route, _builtRoute);
+    if (routeChanged || !_sent.containsKey(MaplibreOverlay.route)) {
+      _builtRoute = route;
+      MapLibreRenderer.debugRouteBuilds++;
+      _send(MaplibreOverlay.route, lineGeoJson(_pts(route)));
+    }
     final traffic = c.routeTraffic;
-    _send(
-      MaplibreOverlay.traffic,
-      coloredLinesGeoJson([
-        if (traffic != null && c.routePoints.isNotEmpty)
-          for (final span in traffic.spans)
-            (_pts(span.points), widget.layerStyle.trafficColor(span.severity)),
-      ]),
-    );
+    final style = widget.layerStyle;
+    if (!identical(traffic, _builtTraffic) ||
+        !identical(style, _builtTrafficStyle) ||
+        routeChanged ||
+        !_sent.containsKey(MaplibreOverlay.traffic)) {
+      _builtTraffic = traffic;
+      _builtTrafficStyle = style;
+      _send(
+        MaplibreOverlay.traffic,
+        coloredLinesGeoJson([
+          if (traffic != null && route.isNotEmpty)
+            for (final span in traffic.spans)
+              (_pts(span.points), style.trafficColor(span.severity)),
+        ]),
+      );
+    }
     final start = c.start;
     final destination = c.destination;
     final highlight = c.highlightedPlace;
+    final points = (start, destination, highlight);
+    final built = _builtPoints;
+    if (built != null &&
+        identical(built.$1, start) &&
+        identical(built.$2, destination) &&
+        identical(built.$3, highlight) &&
+        _sent.containsKey(MaplibreOverlay.points)) {
+      return;
+    }
+    _builtPoints = points;
     _send(
       MaplibreOverlay.points,
       pointsGeoJson([
@@ -474,7 +636,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _zoom = searchResultZoom(
       configured: _config.searchResultZoom,
       fromResult: place.zoom,
-      min: _config.minZoom,
+      min: _minZoom,
       max: _maxZoom,
     );
     _center = place.location;
@@ -514,7 +676,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
                     maxZoom: _maxZoom + maplibreZoomOffset,
                   ) -
                   maplibreZoomOffset)
-              .clamp(_config.minZoom, _maxZoom);
+              .clamp(_minZoom, _maxZoom);
     _center = LatLng((south + north) / 2, (west + east) / 2);
     _api.cameraPadded(
       id,
@@ -534,7 +696,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final target = steppedZoom(
       current: _zoom,
       direction: direction,
-      min: _config.minZoom,
+      min: _minZoom,
       max: _maxZoom,
     );
     if (target == _zoom) return;
@@ -565,7 +727,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         current: _zoom,
         followZoom: _config.followZoom,
         apply: _zoomOnFollow,
-        min: _config.minZoom,
+        min: _minZoom,
         max: _maxZoom,
       );
       _zoomOnFollow = false;
@@ -688,10 +850,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         _controller.followPosition = false;
       }
       if (scale != 1 && scale > 0) {
-        _zoom = (_zoom + math.log(scale) / math.ln2).clamp(
-          _config.minZoom,
-          _maxZoom,
-        );
+        _zoom = (_zoom + math.log(scale) / math.ln2).clamp(_minZoom, _maxZoom);
         _controller.reportZoom(_zoom);
       }
     }
@@ -702,8 +861,22 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (!mounted || id == null) return;
     final cam = _api.getCamera(id);
     if (cam == null) return;
-    _zoom = cam.zoom - maplibreZoomOffset;
-    _center = LatLng(cam.latitude, cam.longitude);
+    final zoom = cam.zoom - maplibreZoomOffset;
+    final center = LatLng(cam.latitude, cam.longitude);
+    // MapLibre kennt die Grenzen nicht: Was die Geste darüber hinaus
+    // geschoben oder gezoomt hat, geht zurück. Sonst stand z. B. 19,3 bei
+    // einem Maximum von 17, und "+" zoomte heraus (#16).
+    _zoom = zoom.clamp(_minZoom, _maxZoom);
+    _center = clampToBounds(center, _cameraBounds);
+    if (_zoom != zoom || _center != center) {
+      _api.camera(
+        id,
+        latitude: _center!.latitude,
+        longitude: _center!.longitude,
+        zoom: _mlZoom,
+        durationMs: 300,
+      );
+    }
     _controller.reportZoom(_zoom);
   }
 

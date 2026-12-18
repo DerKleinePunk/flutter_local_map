@@ -14,12 +14,35 @@ import 'package:sqlite3/sqlite3.dart';
 
 /// One camera command as the renderer sent it.
 class _Cam {
-  _Cam(this.zoom, this.bearing, this.padding, {this.lat = 0, this.ms = 0});
+  _Cam(
+    this.zoom,
+    this.bearing,
+    this.padding, {
+    this.lat = 0,
+    this.lon = 0,
+    this.ms = 0,
+  });
   final double zoom;
   final double bearing;
   final EdgeInsets padding;
   final double lat;
+  final double lon;
   final double ms;
+}
+
+/// A vector MBTiles with only the metadata [rows] (no tiles), in a fresh
+/// temporary directory.
+String _mbtiles(Map<String, String> rows) {
+  final dir = Directory.systemTemp.createTempSync('maplibre_cam');
+  addTearDown(() => dir.deleteSync(recursive: true));
+  final path = '${dir.path}/t.mbtiles';
+  final db = sqlite3.open(path)
+    ..execute('CREATE TABLE metadata (name TEXT, value TEXT)');
+  for (final e in rows.entries) {
+    db.execute('INSERT INTO metadata VALUES (?, ?)', [e.key, e.value]);
+  }
+  db.close();
+  return path;
 }
 
 /// Native side without a library: accepts everything, records the camera.
@@ -43,7 +66,16 @@ class _FakeApi implements MaplibreNativeApi {
     double pitch = double.nan,
     double durationMs = 0,
   }) {
-    cams.add(_Cam(zoom, bearing, EdgeInsets.zero));
+    cams.add(
+      _Cam(
+        zoom,
+        bearing,
+        EdgeInsets.zero,
+        lat: latitude,
+        lon: longitude,
+        ms: durationMs,
+      ),
+    );
     return true;
   }
 
@@ -141,10 +173,12 @@ void main() {
   late _FakeApi api;
   late _Positions gps;
   late LocalMapController map;
+  late String tiles;
   final channelCalls = <String>[];
 
   setUp(() {
     api = _FakeApi();
+    tiles = _mbtiles({'format': 'pbf'});
     // Each test loads the style anew (the cache keeps the previous test's
     // future, which never completes in this test's fake time).
     rootBundle.clear();
@@ -169,7 +203,7 @@ void main() {
   Future<void> pumpMap(
     WidgetTester tester, {
     required MapConfig config,
-    String mbtiles = '/nonexistent.mbtiles',
+    String? mbtiles,
     Duration followAnimation = Duration.zero,
   }) async {
     await tester.pumpWidget(
@@ -178,7 +212,7 @@ void main() {
           width: 800,
           height: 600,
           child: MapLibreRenderer(
-            mbtilesPath: mbtiles,
+            mbtilesPath: mbtiles ?? tiles,
             config: config,
             controller: map,
             layerStyle: const MapLayerStyle(),
@@ -236,6 +270,174 @@ void main() {
     final last = api.cams.last;
     expect(last.bearing, 0);
     expect(last.padding, EdgeInsets.zero);
+  });
+
+  testWidgets('a new followZoom from the options applies at once (#13)', (
+    tester,
+  ) async {
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    map.followPosition = true;
+    await drive(tester, 0);
+    expect(api.cams.last.zoom, 16 + maplibreZoomOffset);
+    final styles = api.styles;
+
+    // The host rebuilds with a new config (copyWith), the state stays.
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 14));
+    expect(api.cams.last.zoom, 14 + maplibreZoomOffset);
+    expect(map.zoom.value, 14);
+    expect(api.styles, styles, reason: 'only the zoom changed, not the style');
+  });
+
+  testWidgets('a new controller gets the view and its commands (#13)', (
+    tester,
+  ) async {
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    final old = map;
+    final fresh = LocalMapController();
+    addTearDown(fresh.dispose);
+    map = fresh;
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    map = old;
+
+    final before = api.cams.length;
+    fresh.zoomIn();
+    await tester.pump();
+    expect(api.gestures, isNotEmpty, reason: 'zoom goes to the new view');
+    old.zoomIn();
+    await tester.pump();
+    expect(api.cams.length, before, reason: 'the old one has no view');
+    expect(api.gestures, hasLength(1));
+  });
+
+  testWidgets(
+    'MapView: no path yet is not a failure, a new path retries (#14)',
+    (tester) async {
+      Future<void> show(String? path) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 800,
+              height: 600,
+              child: MapView(
+                mbtilesPath: path,
+                config: MapConfig(renderer: MapRenderer.maplibre),
+                controller: map,
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+      }
+
+      final libre = find.byType(MapLibreRenderer);
+      await show(null);
+      expect(libre, findsNothing, reason: 'flutter_map waits for the path');
+      await show(tiles);
+      expect(libre, findsOneWidget, reason: 'the path came: MapLibre');
+      await show('/nonexistent.mbtiles');
+      expect(libre, findsNothing, reason: 'failed: flutter_map');
+      await show(tiles);
+      expect(libre, findsOneWidget, reason: 'another map: MapLibre again');
+    },
+  );
+
+  testWidgets('without a centre it starts in the middle of the tiles (#16)', (
+    tester,
+  ) async {
+    await pumpMap(
+      tester,
+      mbtiles: _mbtiles({'format': 'pbf', 'bounds': '8,50,10,52'}),
+      config: MapConfig(maxZoom: 17),
+    );
+    // The same centre as flutter_map (LatLngBounds.center), near 51/9.
+    expect(api.cams.first.lat, closeTo(51, 0.05));
+    expect(api.cams.first.lon, closeTo(9, 0.05));
+  });
+
+  testWidgets('after a gesture zoom and centre go back into the limits (#16)', (
+    tester,
+  ) async {
+    await pumpMap(
+      tester,
+      mbtiles: _mbtiles({'format': 'pbf', 'bounds': '8,50,10,52'}),
+      config: MapConfig(maxZoom: 17, overzoomUntil: 17),
+    );
+    final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+    view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+    view.onGesture!(GesturePhase.update, Offset.zero, 2);
+    // MapLibre went past both: zoom 19.3 (local_map), centre outside.
+    api.native = const MapCamera(
+      latitude: 53,
+      longitude: 9,
+      zoom: 19.3 + maplibreZoomOffset,
+      bearing: 0,
+      pitch: 0,
+    );
+    view.onGesture!(GesturePhase.end, Offset.zero, 1);
+    await tester.pump(const Duration(milliseconds: 400));
+    final back = api.cams.last;
+    expect(back.zoom, 17 + maplibreZoomOffset);
+    expect(back.lat, 52);
+    expect(map.zoom.value, 17);
+
+    // "+" at the limit does nothing, it does not zoom out.
+    final gestures = api.gestures.length;
+    map.zoomIn();
+    expect(api.gestures, hasLength(gestures));
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  group('falls back to flutter_map instead of a black map (#15)', () {
+    Future<String?> failure(WidgetTester tester, String path) async {
+      String? failed;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MapLibreRenderer(
+            mbtilesPath: path,
+            config: MapConfig(),
+            controller: map,
+            layerStyle: const MapLayerStyle(),
+            navigationAnchor: 0.75,
+            followAnimation: Duration.zero,
+            onFailed: (e) => failed = e,
+          ),
+        ),
+      );
+      for (var i = 0; i < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      return failed;
+    }
+
+    testWidgets('missing file', (tester) async {
+      expect(
+        await failure(tester, '/nonexistent.mbtiles'),
+        contains('missing'),
+      );
+    });
+
+    testWidgets('raster tiles', (tester) async {
+      expect(
+        await failure(tester, _mbtiles({'format': 'png'})),
+        contains('png'),
+      );
+    });
+
+    testWidgets('not an SQLite file', (tester) async {
+      final dir = Directory.systemTemp.createTempSync('maplibre_cam');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/half.mbtiles';
+      File(path).writeAsStringSync('half a download');
+      expect(await failure(tester, path), contains('unreadable'));
+    });
   });
 
   testWidgets('zooms past maxZoom up to overzoomUntil, like flutter_map', (
@@ -480,6 +682,69 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await tester.pump();
     }
+
+    testWidgets('the parked map keeps its zoom and centre (#12)', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 12, 3, 13);
+      MapLibreRenderer.debugClock = () => now;
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.followPosition = true;
+      await drive(tester, 0);
+      expect(api.cams.last.zoom, 16 + maplibreZoomOffset);
+
+      // The user zoomed to 13 (local_map) before leaving.
+      api.native = const MapCamera(
+        latitude: 50.5,
+        longitude: 9.5,
+        zoom: 13 + maplibreZoomOffset,
+        bearing: 0,
+        pitch: 0,
+      );
+      await leave(tester);
+      now = now.add(const Duration(seconds: 8));
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      expect(map.zoom.value, 13);
+      await drive(tester, 0);
+      expect(
+        api.cams.last.zoom,
+        13 + maplibreZoomOffset,
+        reason: 'following keeps the zoom, it does not jump to followZoom',
+      );
+    });
+
+    testWidgets('a route set before the map exists is shown on open (#20)', (
+      tester,
+    ) async {
+      map.setRoute(route);
+      expect(map.followPosition, isFalse);
+      const pad = EdgeInsets.fromLTRB(40, 120, 40, 90);
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, overviewPadding: pad),
+      );
+      expect(
+        api.cams.where((c) => c.padding == pad && c.bearing == 0),
+        hasLength(1),
+        reason: 'the overview reaches the map once it is ready',
+      );
+    });
+
+    testWidgets('fixes do not rebuild the route GeoJSON (#17)', (tester) async {
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.setRoute(route);
+      await tester.pump();
+      final builds = MapLibreRenderer.debugRouteBuilds;
+      map.followPosition = true;
+      for (var i = 0; i < 5; i++) {
+        await drive(tester, 0);
+      }
+      expect(MapLibreRenderer.debugRouteBuilds, builds);
+
+      map.setRoute(null);
+      await tester.pump();
+      expect(MapLibreRenderer.debugRouteBuilds, builds + 1);
+    });
 
     testWidgets('a page change sends neither style nor route again', (
       tester,

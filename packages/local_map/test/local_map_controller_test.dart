@@ -76,6 +76,9 @@ class _FollowView implements LocalMapViewHandle {
   void fitRoute(List<LatLng> points) => camera.add('fit');
 
   @override
+  void moveToPlace(GeocoderResult place) => camera.add('place ${place.name}');
+
+  @override
   void noSuchMethod(Invocation invocation) {}
 }
 
@@ -515,6 +518,59 @@ void main() {
       );
     });
 
+    test(
+      'neben dem Strassennetz: laengere Abstaende, eine Ansage (#22)',
+      () async {
+        final events = <AnnouncementEvent>[];
+        map.announcements.listen(events.add);
+        // Jede neue Route liegt wieder auf der alten Linie, das Fahrzeug
+        // bleibt rund 85 m daneben (Parkplatz, Strasse fehlt im Graphen).
+        await leave(1);
+        expect(routing.requests, hasLength(2));
+        routing.pending.last.complete(north);
+        await Future<void>.delayed(Duration.zero);
+
+        final times = <int>[];
+        final start = now;
+        for (var s = 1; s <= 200; s++) {
+          now = start.add(Duration(seconds: s));
+          final before = routing.requests.length;
+          await send(fix(4 + s % 10, east: 0.0012));
+          if (routing.requests.length > before) {
+            times.add(s);
+            routing.pending.last.complete(north);
+            await Future<void>.delayed(Duration.zero);
+          }
+        }
+        // Erste Neuberechnung bei s = 0, danach 15 s, 30 s, dann 60 s.
+        expect(times, [15, 45, 105, 165]);
+        expect(map.rerouteCount, 5);
+        final rerouting = events.whereType<Announcement>().where(
+          (a) => a.text == 'Die Route wird neu berechnet.',
+        );
+        expect(rerouting, hasLength(1));
+
+        // Zurueck auf der Route: Das naechste Verlassen faengt vorn an.
+        now = now.add(const Duration(seconds: 1));
+        await send(fix(15));
+        await send(fix(16));
+        final back = now;
+        await leave(17);
+        now = back.add(const Duration(minutes: 1));
+        final before = routing.requests.length;
+        await send(fix(20, east: 0.0012));
+        expect(routing.requests.length, before + 1);
+        routing.pending.last.complete(north);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          events.whereType<Announcement>().where(
+            (a) => a.text == 'Die Route wird neu berechnet.',
+          ),
+          hasLength(2),
+        );
+      },
+    );
+
     test('beim Verlassen einmal: Die Route wird neu berechnet', () async {
       final events = <AnnouncementEvent>[];
       map.announcements.listen(events.add);
@@ -613,6 +669,7 @@ void main() {
       addTearDown(map.dispose);
       final view = _FollowView();
       map.attachView(view);
+      map.viewReady(view);
       map.headingUp = true;
       view.camera.clear();
 
@@ -635,6 +692,7 @@ void main() {
       addTearDown(map.dispose);
       final view = _FollowView();
       map.attachView(view);
+      map.viewReady(view);
       map.headingUp = true;
       view.camera.clear();
 
@@ -644,6 +702,62 @@ void main() {
       view.camera.clear();
       map.setRoute(null);
       expect(view.camera, isEmpty, reason: 'ohne Route keine Uebersicht');
+    });
+  });
+
+  group('Kamerabefehl ohne fertige Ansicht (#20)', () {
+    test('Route ohne Karte: Uebersicht beim Oeffnen', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      map.setRoute(_result(10));
+      expect(map.followPosition, isFalse);
+
+      final view = _FollowView();
+      map.attachView(view);
+      expect(view.camera, isEmpty, reason: 'noch nicht bereit');
+      map.viewReady(view);
+      expect(view.camera, ['rotate0', 'fit']);
+
+      // Nur einmal: Beim naechsten Oeffnen bleibt die Kamera, wo sie war.
+      map.detachView(view);
+      final again = _FollowView();
+      map.attachView(again);
+      map.viewReady(again);
+      expect(again.camera, isEmpty);
+    });
+
+    test('showPlace vor dem Bereitsein wird nachgeholt', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      final view = _FollowView();
+      map.attachView(view);
+      map.showPlace(_place('Alsfeld', 50.75, 9.27));
+      expect(view.camera, isEmpty);
+      map.viewReady(view);
+      expect(view.camera, ['place Alsfeld']);
+    });
+
+    test('wieder Folgen verwirft den offenen Befehl', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      map.setRoute(_result(10));
+      map.followPosition = true;
+      final view = _FollowView();
+      map.attachView(view);
+      map.viewReady(view);
+      expect(view.camera, isEmpty);
+    });
+
+    test('bereite Ansicht: sofort, nichts bleibt offen', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      final view = _FollowView();
+      map.attachView(view);
+      map.viewReady(view);
+      map.showPlace(_place('Fulda', 50.55, 9.68));
+      expect(view.camera, ['place Fulda']);
+      map.viewReady(view);
+      expect(view.camera, ['place Fulda']);
     });
   });
 }
