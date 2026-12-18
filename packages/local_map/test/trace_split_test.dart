@@ -97,7 +97,7 @@ void main() {
   });
 
   // Gegen einen echten Valhalla-Server, z. B. per SSH-Tunnel zum Pi:
-  //   ssh -L 8002:127.0.0.1:8002 jeep-pi
+  //   ssh -L 8002:127.0.0.1:8002 pi@<pi-adresse>
   //   VALHALLA_URL=http://127.0.0.1:8002 flutter test test/trace_split_test.dart
   final valhalla = Platform.environment['VALHALLA_URL'];
   test(

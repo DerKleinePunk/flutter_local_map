@@ -46,7 +46,7 @@ void main() {
       LocalMap.ensureInitialized(
         config: MapConfig.hessen.copyWith(
           // Die Kamera begrenzen die Kacheln selbst (MBTiles `bounds`), nicht
-          // Hessen: auf jeep-pi liegt DACH, und eine Route nach Karlsruhe
+          // Hessen: auf dem Test-Pi liegt DACH, und eine Route nach Karlsruhe
           // muss ganz zu sehen sein.
           clearCameraBounds: true,
           // Hoehenlinien als eigene Datei neben der Karte. Fehlt sie, bleiben

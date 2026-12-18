@@ -385,7 +385,7 @@ void main() {
   });
 
   test('nach dem Ziel von vorn (Replay in Schleife): neue Runde', () {
-    // Messe-Modus 10.10.: Ab Runde 2 kam keine Ansage mehr.
+    // Vorführung in Schleife (10.10.): Ab Runde 2 kam keine Ansage mehr.
     final events = _drive(
       positions: [1900, 1960, 1990, 2000, 0, 10, 20, 30, 700, 710, 720],
     );

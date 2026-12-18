@@ -195,7 +195,7 @@ class ManeuverAnnouncer {
   bool _arrived = false;
 
   /// Bis hierher ab Start der Route gilt ein Rücksprung nach dem Ziel als
-  /// neue Fahrt (Replay in Schleife, Messe-Modus).
+  /// neue Fahrt (Replay in Schleife, Vorführung).
   static const double _restartMeters = 300;
 
   /// Tempoklasse: [AnnouncementPolicy.fastStepsMeters] oder

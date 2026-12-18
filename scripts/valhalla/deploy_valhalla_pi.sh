@@ -5,13 +5,13 @@ set -euo pipefail
 #
 # Example with absolute path:
 #   ./scripts/valhalla/deploy_valhalla_pi.sh \
-#     --host 192.168.2.50 --user pi \
+#     --host <pi-adresse> --user pi \
 #     --archive ./map/valhalla/valhalla-aarch64.tar.gz \
 #     --target /opt/valhalla
 #
 # Example with home-relative path (use single quotes to preserve ~):
 #   ./scripts/valhalla/deploy_valhalla_pi.sh \
-#     --host 192.168.2.50 --user pi \
+#     --host <pi-adresse> --user pi \
 #     --archive ./map/valhalla/valhalla-aarch64.tar.gz \
 #     --target '~/test/valhalla' \
 #     --data ./map/valhalla/output

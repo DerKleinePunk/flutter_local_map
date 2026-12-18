@@ -25,7 +25,7 @@
 #   DEM_PARALLEL        gleichzeitige Downloads der Hoehenkacheln (default: 8)
 #   CONTOURS_WORK_DIR   Arbeitsverzeichnis (default: TILEMAKER_WORK_DIR bzw.
 #                       map/tiles-germany). Bei podman-remote muss es unter
-#                       /mnt/wsl liegen, etwa /mnt/wsl/code/tiles-germany.
+#                       /mnt/wsl liegen, etwa /mnt/wsl/<ordner>/tiles-germany.
 #   CONTAINER_CMD       docker|podman|<pfad>; sonst automatisch
 
 set -euo pipefail

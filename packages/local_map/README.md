@@ -542,7 +542,7 @@ MapConfig(
   Zoom 12.
 - **Seitenwechsel:** Die native Karte bleibt beim Abbau des Widgets 5 min
   geparkt und wird vom nächsten `MapView` übernommen, mit Kacheln und Kamera;
-  auf jeep-pi 500 Wechsel ohne Zuwachs bei Speicher und Dateien.
+  auf dem Test-Pi 500 Wechsel ohne Zuwachs bei Speicher und Dateien.
 - **Demo-App:** `LOCAL_MAP_RENDERER=maplibre`, `LOCAL_MAP_GLYPHS=<URL>`.
 
 ## Geocoding
