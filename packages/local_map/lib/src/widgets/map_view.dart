@@ -1123,9 +1123,10 @@ class _FlutterMapRendererState extends State<_FlutterMapRenderer>
         speed <= _prefetchMinSpeedMps) {
       return;
     }
+    final top = _activeMaxZoom.floor();
     final zoom = _currentZoom
         .round()
-        .clamp(_config.minZoom.ceil(), _activeMaxZoom.floor())
+        .clamp(math.min(_activeMinZoom.ceil(), top), top)
         .toInt();
     // Der sichtbare Kachelbereich (bei Drehung die achsenparallele Hülle) -
     // was dort liegt, fordert flutter_map selbst an.
