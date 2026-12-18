@@ -394,6 +394,23 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('a route set before the map exists is shown on open (#20)', (
+      tester,
+    ) async {
+      map.setRoute(route);
+      expect(map.followPosition, isFalse);
+      const pad = EdgeInsets.fromLTRB(40, 120, 40, 90);
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, overviewPadding: pad),
+      );
+      expect(
+        api.cams.where((c) => c.padding == pad && c.bearing == 0),
+        hasLength(1),
+        reason: 'the overview reaches the map once it is ready',
+      );
+    });
+
     testWidgets('a page change sends neither style nor route again', (
       tester,
     ) async {

@@ -124,6 +124,15 @@ class LocalMapController extends ChangeNotifier {
 
   StreamSubscription<PositionFix>? _positionSubscription;
   LocalMapViewHandle? _view;
+
+  /// Ob [_view] Kamerabefehle schon ausführen kann ([viewReady]).
+  bool _viewReady = false;
+
+  /// Übersicht oder Ort, solange keine fertige Ansicht da war, die sie
+  /// zeigen konnte. Kommt eine, holt sie das nach - ohne das stand die
+  /// Kamera beim Öffnen der Karte am Startpunkt, und der Folgemodus war
+  /// trotzdem aus (#20).
+  _PendingCamera? _pendingCamera;
   int _routeRequest = 0;
   bool _disposed = false;
 
@@ -205,7 +214,10 @@ class LocalMapController extends ChangeNotifier {
   set followPosition(bool value) {
     if (_followPosition == value) return;
     _followPosition = value;
-    if (value) _view?.followStarted();
+    if (value) {
+      _pendingCamera = null;
+      _view?.followStarted();
+    }
     _notify();
     _refollow();
   }
@@ -332,7 +344,13 @@ class LocalMapController extends ChangeNotifier {
     _highlightedPlace = place;
     _followPosition = false;
     _notify();
-    _view?.moveToPlace(place);
+    final view = _view;
+    if (view != null && _viewReady) {
+      _pendingCamera = null;
+      view.moveToPlace(place);
+    } else {
+      _pendingCamera = _PendingCamera.place(place);
+    }
   }
 
   void clearHighlight() {
@@ -709,8 +727,14 @@ class LocalMapController extends ChangeNotifier {
   /// gedrehte Übersicht legt die Route quer. Folgt die Karte wieder und ist
   /// [headingUp] an, dreht sie von selbst wieder mit.
   void _showOverview() {
-    _view?.resetRotation();
-    _view?.fitRoute(_routePoints);
+    final view = _view;
+    if (view == null || !_viewReady) {
+      _pendingCamera = const _PendingCamera.overview();
+      return;
+    }
+    _pendingCamera = null;
+    view.resetRotation();
+    view.fitRoute(_routePoints);
   }
 
   void _notify() {
@@ -720,11 +744,33 @@ class LocalMapController extends ChangeNotifier {
   // --- nur für MapView -----------------------------------------------------
 
   /// Hängt eine Ansicht ein. Nur für [MapView].
-  void attachView(LocalMapViewHandle view) => _view = view;
+  void attachView(LocalMapViewHandle view) {
+    _view = view;
+    _viewReady = false;
+  }
 
   /// Hängt die Ansicht wieder aus. Nur für [MapView].
   void detachView(LocalMapViewHandle view) {
-    if (identical(_view, view)) _view = null;
+    if (!identical(_view, view)) return;
+    _view = null;
+    _viewReady = false;
+  }
+
+  /// Die Ansicht kann jetzt Kamerabefehle ausführen. Nur für [MapView].
+  /// Was vorher nicht ankam (Übersicht, Ort), holt sie jetzt nach.
+  void viewReady(LocalMapViewHandle view) {
+    if (!identical(_view, view)) return;
+    _viewReady = true;
+    final pending = _pendingCamera;
+    _pendingCamera = null;
+    if (pending == null || _followPosition) return;
+    final place = pending.place;
+    if (place != null) {
+      view.moveToPlace(place);
+    } else if (_routePoints.isNotEmpty) {
+      view.resetRotation();
+      view.fitRoute(_routePoints);
+    }
   }
 
   /// Meldet den Zustand der geladenen Kacheln. Nur für [MapView].
@@ -763,4 +809,13 @@ class LocalMapController extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+/// Ein Kamerabefehl, der noch keine fertige Ansicht hatte.
+class _PendingCamera {
+  const _PendingCamera.overview() : place = null;
+  const _PendingCamera.place(GeocoderResult this.place);
+
+  /// `null` = Übersicht über die Route.
+  final GeocoderResult? place;
 }

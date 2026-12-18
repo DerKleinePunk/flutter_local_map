@@ -76,6 +76,9 @@ class _FollowView implements LocalMapViewHandle {
   void fitRoute(List<LatLng> points) => camera.add('fit');
 
   @override
+  void moveToPlace(GeocoderResult place) => camera.add('place ${place.name}');
+
+  @override
   void noSuchMethod(Invocation invocation) {}
 }
 
@@ -666,6 +669,7 @@ void main() {
       addTearDown(map.dispose);
       final view = _FollowView();
       map.attachView(view);
+      map.viewReady(view);
       map.headingUp = true;
       view.camera.clear();
 
@@ -688,6 +692,7 @@ void main() {
       addTearDown(map.dispose);
       final view = _FollowView();
       map.attachView(view);
+      map.viewReady(view);
       map.headingUp = true;
       view.camera.clear();
 
@@ -697,6 +702,62 @@ void main() {
       view.camera.clear();
       map.setRoute(null);
       expect(view.camera, isEmpty, reason: 'ohne Route keine Uebersicht');
+    });
+  });
+
+  group('Kamerabefehl ohne fertige Ansicht (#20)', () {
+    test('Route ohne Karte: Uebersicht beim Oeffnen', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      map.setRoute(_result(10));
+      expect(map.followPosition, isFalse);
+
+      final view = _FollowView();
+      map.attachView(view);
+      expect(view.camera, isEmpty, reason: 'noch nicht bereit');
+      map.viewReady(view);
+      expect(view.camera, ['rotate0', 'fit']);
+
+      // Nur einmal: Beim naechsten Oeffnen bleibt die Kamera, wo sie war.
+      map.detachView(view);
+      final again = _FollowView();
+      map.attachView(again);
+      map.viewReady(again);
+      expect(again.camera, isEmpty);
+    });
+
+    test('showPlace vor dem Bereitsein wird nachgeholt', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      final view = _FollowView();
+      map.attachView(view);
+      map.showPlace(_place('Alsfeld', 50.75, 9.27));
+      expect(view.camera, isEmpty);
+      map.viewReady(view);
+      expect(view.camera, ['place Alsfeld']);
+    });
+
+    test('wieder Folgen verwirft den offenen Befehl', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      map.setRoute(_result(10));
+      map.followPosition = true;
+      final view = _FollowView();
+      map.attachView(view);
+      map.viewReady(view);
+      expect(view.camera, isEmpty);
+    });
+
+    test('bereite Ansicht: sofort, nichts bleibt offen', () {
+      final map = LocalMapController();
+      addTearDown(map.dispose);
+      final view = _FollowView();
+      map.attachView(view);
+      map.viewReady(view);
+      map.showPlace(_place('Fulda', 50.55, 9.68));
+      expect(view.camera, ['place Fulda']);
+      map.viewReady(view);
+      expect(view.camera, ['place Fulda']);
     });
   });
 }
