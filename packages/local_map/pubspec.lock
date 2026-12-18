@@ -229,8 +229,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "feature/mln-rs"
-      resolved-ref: e4d4372c08bb2c57e575aaa4d4266cc6c5f6bd58
+      ref: "639cf51dad96976d89744fa985124d88fbdc5e21"
+      resolved-ref: "639cf51dad96976d89744fa985124d88fbdc5e21"
       url: "https://github.com/DerKleinePunk/ihs_maplibre_view"
     source: git
     version: "0.2.1"
