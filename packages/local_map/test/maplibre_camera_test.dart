@@ -600,6 +600,24 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
 
+    testWidgets('a pinch does not end following, its focal swing cancels', (
+      tester,
+    ) async {
+      freshController();
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.followPosition = true;
+      final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+      view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+      // Two fingers spread one event at a time: the focal point swings.
+      for (var i = 0; i < 20; i++) {
+        view.onGesture!(GesturePhase.update, const Offset(-5, 0), 1.02);
+        view.onGesture!(GesturePhase.update, const Offset(5, 0), 1.02);
+      }
+      view.onGesture!(GesturePhase.end, Offset.zero, 1);
+      expect(map.followPosition, isTrue);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
     testWidgets('a tap with jitter does not end following', (tester) async {
       freshController();
       await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));

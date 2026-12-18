@@ -238,7 +238,7 @@ packages:
     description:
       path: "."
       ref: "feature/mln-rs"
-      resolved-ref: "7bd234d838393c5b4deee7eda3c7ebd6a9dab74d"
+      resolved-ref: e4d4372c08bb2c57e575aaa4d4266cc6c5f6bd58
       url: "https://github.com/DerKleinePunk/ihs_maplibre_view"
     source: git
     version: "0.2.1"

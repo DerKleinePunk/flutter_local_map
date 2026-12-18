@@ -266,8 +266,11 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// alten Zoom zurück (#18).
   bool _gesturing = false;
 
-  /// Weg der Finger seit Beginn der Geste, in Pixeln.
-  double _gesturePan = 0;
+  /// Verschiebung seit Beginn der Geste, als Vektor: Beim Kneifen pendelt
+  /// die Mitte je Ereignis hin und her (ein Finger nach dem anderen), das
+  /// hebt sich auf. Als Summe der Beträge beendete jedes Kneifen das
+  /// Folgen (jeep-pi, 18.12.).
+  Offset _gesturePan = Offset.zero;
 
   /// Ab so viel Weg ist es Wischen, und das Folgen endet. Darunter zittert
   /// nur ein Tipp.
@@ -822,7 +825,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void _onGesture(GesturePhase phase, Offset pan, double scale) {
     if (phase == GesturePhase.begin) {
       _gesturing = true;
-      _gesturePan = 0;
+      _gesturePan = Offset.zero;
       _gestureSerial++;
     }
     if (phase == GesturePhase.end) {
@@ -845,8 +848,9 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).
       // Gezählt wird der Weg über die ganze Geste: langsames Ziehen kommt
       // in vielen kleinen Schritten (#18).
-      _gesturePan += pan.distance;
-      if (_gesturePan > _panEndsFollowPx && _controller.followPosition) {
+      _gesturePan += pan;
+      if (_gesturePan.distance > _panEndsFollowPx &&
+          _controller.followPosition) {
         _controller.followPosition = false;
       }
       if (scale != 1 && scale > 0) {
