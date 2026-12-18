@@ -27,6 +27,14 @@
   (#15).
 - **MapLibre: Seitenwechsel behält Zoom und Mitte.** Die übernommene,
   geparkte Karte gibt ihre Kamera an den neuen Renderer weiter (#12).
+- **MapLibre: ein Fehler ist nicht endgültig.** Ohne `mbtilesPath` zeichnet
+  erst flutter_map, MapLibre übernimmt, sobald der Pfad da ist; nach einem
+  Fehlschlag versucht `MapView` es mit einer anderen Karte oder einem
+  anderen Renderer wieder (#14).
+- **flutter_map: Controller-Tausch.** Ein neuer `LocalMapController` kann die
+  Kamera wieder bewegen (#19).
+- **MapLibre: weniger Arbeit je Fix.** Route, Verkehr und Punkte werden nur
+  neu gebaut und kodiert, wenn sie sich geändert haben (#17).
 
 ## 0.14.2
 
