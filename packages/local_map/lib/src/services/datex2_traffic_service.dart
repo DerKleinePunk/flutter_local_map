@@ -145,8 +145,16 @@ class Datex2TrafficService implements TrafficProvider {
   /// Auch Meldungen, die noch nicht gelten (Baustelle ab nächster Woche).
   final bool includePlanned;
 
-  List<TrafficIncident>? _cached;
+  /// Die Records des letzten Abrufs, je Meldung gruppiert, auch geplante.
+  /// Nach Gültigkeit gefiltert und zusammengeführt wird bei jedem Lesen: Ein
+  /// 304/204 erneuert nur den Zeitstempel, und eine Sperrung, deren Ende
+  /// inzwischen vorbei ist, galt sonst weiter, solange sich der Feed nicht
+  /// änderte (#27).
+  List<_Group>? _cached;
   DateTime? _cachedAt;
+
+  List<TrafficIncident> _validAt(List<_Group> groups, DateTime now) =>
+      _mergeAt(groups, now, includePlanned: includePlanned);
   String? _lastModified;
 
   @override
@@ -173,7 +181,7 @@ class Datex2TrafficService implements TrafficProvider {
         cachedAt != null &&
         now.difference(cachedAt) <= freshFor) {
       return (
-        incidents: cached,
+        incidents: _validAt(cached, now),
         status: TrafficSourceStatus(
           name: name,
           state: TrafficDataState.fresh,
@@ -193,7 +201,7 @@ class Datex2TrafficService implements TrafficProvider {
       }
       _cachedAt = now;
       return (
-        incidents: _cached!,
+        incidents: _validAt(_cached!, now),
         status: TrafficSourceStatus(
           name: name,
           state: TrafficDataState.fresh,
@@ -211,7 +219,7 @@ class Datex2TrafficService implements TrafficProvider {
           cachedAt != null &&
           now.difference(cachedAt) <= keepFor) {
         return (
-          incidents: cached,
+          incidents: _validAt(cached, now),
           status: TrafficSourceStatus(
             name: name,
             state: TrafficDataState.cached,
@@ -232,7 +240,7 @@ class Datex2TrafficService implements TrafficProvider {
   }
 
   /// Die Meldungen eines Abrufs, `null` bei 204/304 (nichts Neues).
-  Future<List<TrafficIncident>?> _fetch(DateTime now) async {
+  Future<List<_Group>?> _fetch(DateTime now) async {
     final request = http.Request('GET', uri)
       ..headers.addAll({
         'accept': 'text/xml, application/xml',
@@ -262,11 +270,7 @@ class Datex2TrafficService implements TrafficProvider {
       bytes = Uint8List.fromList(gzip.decode(bytes));
     }
     final text = utf8.decode(bytes, allowMalformed: true);
-    return compute(
-      _parseInIsolate,
-      _ParseJob(text, now, includePlanned),
-      debugLabel: 'datex2',
-    );
+    return compute(_parseInIsolate, _ParseJob(text, now), debugLabel: 'datex2');
   }
 
   /// Gibt den HTTP-Client frei, wenn der Dienst ihn selbst angelegt hat.
@@ -343,9 +347,14 @@ class Datex2TrafficService implements TrafficProvider {
     DateTime? now,
     bool includePlanned = false,
   }) {
-    final document = XmlDocument.parse(xml);
     final at = now ?? DateTime.now();
-    final result = <TrafficIncident>[];
+    return _mergeAt(_parseGroups(xml), at, includePlanned: includePlanned);
+  }
+
+  /// Die Records je Meldung (Situation und Fahrtrichtung), ungefiltert.
+  static List<_Group> _parseGroups(String xml) {
+    final document = XmlDocument.parse(xml);
+    final result = <_Group>[];
     for (final situation in document.descendantElements.where(
       (e) => e.localName == 'situation',
     )) {
@@ -355,18 +364,33 @@ class Datex2TrafficService implements TrafficProvider {
       )) {
         final record = _Record.read(element);
         if (record == null) continue;
-        if (!record.isValidAt(at, includePlanned: includePlanned)) continue;
         groups.putIfAbsent(record.geometryKey, () => []).add(record);
       }
       final id = situation.getAttribute('id') ?? '';
       var index = 0;
       for (final records in groups.values) {
-        final incident = _merge(
-          groups.length == 1 ? id : '$id#${index++}',
-          records,
-        );
-        if (incident != null) result.add(incident);
+        result.add(_Group(groups.length == 1 ? id : '$id#${index++}', records));
       }
+    }
+    return result;
+  }
+
+  /// Die Meldungen, die bei [at] gelten: je Gruppe nur deren gültige
+  /// Records, zusammengeführt.
+  static List<TrafficIncident> _mergeAt(
+    List<_Group> groups,
+    DateTime at, {
+    required bool includePlanned,
+  }) {
+    final result = <TrafficIncident>[];
+    for (final g in groups) {
+      final valid = [
+        for (final r in g.records)
+          if (r.isValidAt(at, includePlanned: includePlanned)) r,
+      ];
+      if (valid.isEmpty) continue;
+      final incident = _merge(g.id, valid);
+      if (incident != null) result.add(incident);
     }
     return result;
   }
@@ -454,17 +478,24 @@ class _NoData implements Exception {
 class _ParseJob {
   final String xml;
   final DateTime now;
-  final bool includePlanned;
 
-  const _ParseJob(this.xml, this.now, this.includePlanned);
+  const _ParseJob(this.xml, this.now);
 }
 
-List<TrafficIncident> _parseInIsolate(_ParseJob job) =>
-    Datex2TrafficService.parse(
-      job.xml,
-      now: job.now,
-      includePlanned: job.includePlanned,
-    );
+/// Records, die bei [_ParseJob.now] schon vorbei sind, kommen nicht mehr
+/// zurück; sie fallen schon im Isolate weg.
+List<_Group> _parseInIsolate(_ParseJob job) => [
+  for (final g in Datex2TrafficService._parseGroups(job.xml))
+    if (g.records.any((r) => r.isValidAt(job.now, includePlanned: true))) g,
+];
+
+/// Die Records einer Meldung (Situation, Fahrtrichtung).
+class _Group {
+  final String id;
+  final List<_Record> records;
+
+  const _Group(this.id, this.records);
+}
 
 /// Ein `situationRecord`, gelesen nach lokalen Namen - v2 und v3
 /// unterscheiden sich vor allem in den Namensräumen.

@@ -122,20 +122,32 @@ class MapLibreRenderer extends StatefulWidget {
   static const Duration keepAlive = Duration(minutes: 5);
 
   static MaplibreNativeApi _api = FfiMaplibreNativeApi();
-  static DateTime Function() _now = DateTime.now;
+
+  /// Monoton, nicht die Wanduhr: Ein Pi ohne RTC stellt die Uhr nach dem
+  /// Start per NTP oder GPS, auch rückwärts. Dann hielt Dart die Karte für
+  /// noch geparkt, obwohl das Plugin sie freigegeben hatte, und die neue,
+  /// leere Karte bekam keinen Stil (#26).
+  static final Stopwatch _monotonic = Stopwatch()..start();
+  static DateTime _monotonicNow() =>
+      DateTime.fromMicrosecondsSinceEpoch(_monotonic.elapsedMicroseconds);
+  static DateTime Function() _now = _monotonicNow;
 
   /// Für Tests: eine eigene native Schnittstelle statt der Bibliothek, und
   /// keine geparkte Karte von vorher.
   @visibleForTesting
   static void debugUseApi(MaplibreNativeApi api) {
     _api = api;
-    _now = DateTime.now;
+    _now = _monotonicNow;
     _forgetParkedMap();
   }
 
   /// Für Tests: wie oft die Route als GeoJSON gebaut wurde.
   @visibleForTesting
   static int debugRouteBuilds = 0;
+
+  /// Für Tests: die Uhr, an der die Parkzeit gemessen wird, jetzt.
+  @visibleForTesting
+  static DateTime debugNow() => _now();
 
   /// Für Tests: die Uhr, an der die Parkzeit gemessen wird.
   @visibleForTesting

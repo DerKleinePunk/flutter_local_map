@@ -159,7 +159,9 @@ double effectiveMinZoom({
 }) {
   final fromTiles = minZoomForBounds(tiles);
   if (fromTiles == null || fromTiles <= fromMetadata) {
-    return fromMetadata;
+    // Auch eine Vorgabe über dem Maximum nicht (Übersichtskarte bis z8,
+    // minZoom 10): clamp(min, max) warf sonst beim Start (#26).
+    return math.min(fromMetadata, max);
   }
   return math.min(fromTiles, max);
 }

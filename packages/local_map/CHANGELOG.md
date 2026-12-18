@@ -2,6 +2,13 @@
 
 ## Unveröffentlicht
 
+- **DATEX II: Gültigkeit bei jedem Lesen.** Eine Sperrung, deren Ende
+  vorbei ist, fällt weg, und eine geplante Baustelle kommt dazu, auch wenn
+  der Feed mit 304/204 unverändert bleibt (#27).
+- **MapLibre: Parkzeit auf monotoner Uhr.** Stellt ein Pi ohne RTC die Uhr
+  nach dem Start, bleibt die neue Karte nicht mehr ohne Stil (#26).
+- **Zoom-Untergrenze nie über dem Maximum** (Übersichtskarte bis z8 mit
+  minZoom 10 warf beim Start) (#26).
 - **MapLibre über mln-rs.** `ihs_maplibre_view` auf main 639cf51: MapLibre
   Native über maplibre-native-ffi (mln-rs) statt des eigenen Forks, Gesten
   über MapLibres eigenen Erkenner. Gerätetests auf jeep-pi am 17. und

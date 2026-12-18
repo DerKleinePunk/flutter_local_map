@@ -346,6 +346,15 @@ void main() {
     },
   );
 
+  test('the parked time is not the wall clock (#26)', () {
+    // A Pi without RTC sets its clock after the start, also backwards; the
+    // keep-alive must be measured on a monotonic clock.
+    final a = MapLibreRenderer.debugNow();
+    final wall = DateTime.now();
+    expect(wall.difference(a).inDays, greaterThan(365));
+    expect(MapLibreRenderer.debugNow().isBefore(a), isFalse);
+  });
+
   testWidgets('without a centre it starts in the middle of the tiles (#16)', (
     tester,
   ) async {

@@ -408,6 +408,63 @@ void main() {
       ]),
     ]);
 
+    test('304: abgelaufene Sperrung fällt weg, geplante kommt (#27)', () async {
+      // Sperrung bis 10:50, Baustelle ab 11:00 (geplant), Abruf um 10:40.
+      final timed = _v2([
+        _v2Situation('Ende', [
+          _v2Record(
+            id: 'E.0',
+            type: 'RoadOrCarriagewayOrLaneManagement',
+            extra:
+                '<roadOrCarriagewayOrLaneManagementType>roadClosed'
+                '</roadOrCarriagewayOrLaneManagementType>',
+            validity: 'definedByValidityTimeSpec',
+            end: '2026-11-15T10:50:00Z',
+          ),
+        ]),
+        _v2Situation('Plan', [
+          _v2Record(
+            id: 'P.0',
+            type: 'MaintenanceWorks',
+            validity: 'definedByValidityTimeSpec',
+            start: '2026-11-15T11:00:00Z',
+            line: const [
+              [47.52, 9.00],
+              [47.51, 9.00],
+            ],
+          ),
+        ]),
+      ]);
+      var now = _now;
+      var status = 200;
+      final service = Datex2TrafficService(
+        uri: Uri.parse('https://example.org/d2.xml'),
+        name: 'Test',
+        client: MockClient((_) async {
+          if (status != 200) return http.Response('', status);
+          return http.Response.bytes(
+            utf8.encode(timed),
+            200,
+            headers: {'last-modified': 'Sun, 15 Nov 2026 10:26:44 GMT'},
+          );
+        }),
+        clock: () => now,
+      );
+      Future<List<String>> ids() async =>
+          (await service.incidents()).incidents.map((i) => i.id).toList();
+
+      expect(await ids(), ['Ende']);
+
+      // 10:55, der Feed hat sich nicht geändert.
+      now = _now.add(const Duration(minutes: 15));
+      status = 304;
+      expect(await ids(), isEmpty, reason: 'the closure ended at 10:50');
+
+      // 11:05: Die geplante Baustelle gilt jetzt, auch ohne neuen Feed.
+      now = _now.add(const Duration(minutes: 25));
+      expect(await ids(), ['Plan']);
+    });
+
     test(
       'holt, ordnet zu, hält frisch und fragt mit If-Modified-Since',
       () async {

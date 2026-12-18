@@ -159,6 +159,13 @@ void main() {
       );
     });
 
+    test('auch eine Vorgabe ueber dem Maximum nicht (#26)', () {
+      // Uebersichtskarte bis z8, minZoom 10 aus der Konfiguration: sonst
+      // warf clamp(min, max) beim Start.
+      expect(effectiveMinZoom(fromMetadata: 10, max: 8, tiles: null), 8);
+      expect(effectiveMinZoom(fromMetadata: 10, max: 8, tiles: deutschland), 8);
+    });
+
     test('die Untergrenze uebersteigt nie den Maximalzoom', () {
       expect(
         effectiveMinZoom(fromMetadata: 4, max: 8, tiles: braunschweig),
