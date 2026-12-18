@@ -2,6 +2,14 @@
 
 ## Unveröffentlicht
 
+- **MapLibre über mln-rs.** `ihs_maplibre_view` auf main 639cf51: MapLibre
+  Native über maplibre-native-ffi (mln-rs) statt des eigenen Forks, Gesten
+  über MapLibres eigenen Erkenner. Gerätetests auf jeep-pi am 17. und
+  18.12. (kein Leck im Langlauf, Gesten). Ein Gastgeber legt die Libs aus
+  dem README des Plugins dazu.
+- **MapLibre: Folgemodus sieht alle Gesten.** Wischen beendet das Folgen nach
+  8 px Weg über die Geste, Kneifen und Doppeltipp nicht; nach der Geste
+  bleibt die Kamera beim Finger, bis der echte Zoom gelesen ist (#18).
 - **Ansagen: kein doppeltes „In 300 Metern“ nach „In 400 Metern“** beim
   Bremsen unter die Temposchwelle (#23).
 - **Keine endlose Neuberechnung neben dem Straßennetz** (Parkplatz, Straße

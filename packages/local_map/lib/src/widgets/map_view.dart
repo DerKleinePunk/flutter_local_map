@@ -1284,6 +1284,10 @@ class _FlutterMapRendererState extends State<_FlutterMapRenderer>
       options: MapOptions(
         backgroundColor:
             widget.layerStyle.backgroundColor ?? const Color(0xFFE0E0E0),
+        // Seit flutter_map 8.4.0 zeichnet die Karte hinter den Kacheln ein
+        // Raster (#2259). Unter fehlenden Kacheln soll die Flaeche aber
+        // einfarbig bleiben wie bisher, deshalb aus.
+        backgroundGridOptions: null,
         initialCenter: _initialCenter,
         initialZoom: _currentZoom,
         minZoom: _activeMinZoom,

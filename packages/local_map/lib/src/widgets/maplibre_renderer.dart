@@ -260,8 +260,24 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   _Pose? _shown;
   Duration? _symbolSentAt;
 
-  /// Finger auf der Karte: die Kamera gehört der Geste.
+  /// Finger auf der Karte: die Kamera gehört der Geste - und danach noch,
+  /// bis [_syncCamera] gelesen hat, was MapLibre daraus gemacht hat
+  /// (Doppeltipp, Ausgleiten). Sonst setzte die nächste Folge-Kamera den
+  /// alten Zoom zurück (#18).
   bool _gesturing = false;
+
+  /// Verschiebung seit Beginn der Geste, als Vektor: Beim Kneifen pendelt
+  /// die Mitte je Ereignis hin und her (ein Finger nach dem anderen), das
+  /// hebt sich auf. Als Summe der Beträge beendete jedes Kneifen das
+  /// Folgen (jeep-pi, 18.12.).
+  Offset _gesturePan = Offset.zero;
+
+  /// Ab so viel Weg ist es Wischen, und das Folgen endet. Darunter zittert
+  /// nur ein Tipp.
+  static const double _panEndsFollowPx = 8;
+
+  /// Zählt Gesten, damit ein spätes Einlesen eine neue Geste nicht beendet.
+  int _gestureSerial = 0;
 
   @override
   void initState() {
@@ -807,17 +823,34 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   }
 
   void _onGesture(GesturePhase phase, Offset pan, double scale) {
-    if (phase == GesturePhase.begin) _gesturing = true;
+    if (phase == GesturePhase.begin) {
+      _gesturing = true;
+      _gesturePan = Offset.zero;
+      _gestureSerial++;
+    }
     if (phase == GesturePhase.end) {
-      _gesturing = false;
+      final serial = _gestureSerial;
       // MapLibre kennt den echten Zoom und die Mitte nach der Geste, und
-      // noch einmal, wenn die Karte ausgeglitten ist (Schwung, ~1 s).
-      Future<void>.delayed(const Duration(milliseconds: 300), _syncCamera);
-      Future<void>.delayed(const Duration(milliseconds: 1500), _syncCamera);
+      // noch einmal, wenn die Karte ausgeglitten ist (Schwung, ~1 s). Bis
+      // zum ersten Einlesen bleibt die Kamera beim Finger.
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        if (serial != _gestureSerial) return;
+        _syncCamera();
+        _gesturing = false;
+        final fix = _controller.position;
+        if (fix != null && _controller.followPosition) positionChanged(fix);
+      });
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (serial == _gestureSerial && !_gesturing) _syncCamera();
+      });
     }
     if (phase == GesturePhase.update) {
       // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).
-      if (pan.distanceSquared > 4 && _controller.followPosition) {
+      // Gezählt wird der Weg über die ganze Geste: langsames Ziehen kommt
+      // in vielen kleinen Schritten (#18).
+      _gesturePan += pan;
+      if (_gesturePan.distance > _panEndsFollowPx &&
+          _controller.followPosition) {
         _controller.followPosition = false;
       }
       if (scale != 1 && scale > 0) {
@@ -882,6 +915,10 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
           onCreated: _onCreated,
           onError: _fail,
           onGesture: _onGesture,
+          // Drag pans, two fingers only zoom, around the screen centre (the
+          // vehicle marker sits there when following).
+          pinchPan: false,
+          zoomAtCenter: true,
           unavailable: ColoredBox(color: background ?? Colors.black),
         );
       },
