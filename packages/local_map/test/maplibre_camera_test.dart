@@ -808,7 +808,10 @@ void main() {
       tester,
     ) async {
       ThemeData theme(Brightness b) => ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue, brightness: b),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.blue,
+          brightness: b,
+        ),
       );
       final config = MapConfig(maxZoom: 17, followZoom: 16);
       await pumpMap(tester, config: config, theme: theme(Brightness.light));
