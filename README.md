@@ -220,7 +220,7 @@ Das Skript [scripts/build_contours.sh](scripts/build_contours.sh) erzeugt Vektor
 - **Vektormodus (seit local_map 0.12.0):** Die Datei liegt als `contours.mbtiles` neben der Karte und wird ueber `MapConfig.extraVectorSources` als eigene Quelle geladen; `style_navigation.json` zeichnet sie. Fehlt die Datei, bleibt alles wie vorher. Einzelheiten in [packages/local_map/README.md](packages/local_map/README.md#zusatzquellen-höhenlinien). Die Demo-App nimmt `LOCAL_MAP_CONTOURS=<datei>` statt `contours.mbtiles`.
 - **Raster:** Beim Raster-Rendering werden die Linien direkt in die PNG-Tiles eingebacken (siehe unten).
 
-Beispiel fuer podman-remote unter WSL: `CONTAINER_CMD=podman CONTOURS_WORK_DIR=/mnt/wsl/code/tiles-germany ./scripts/build_contours.sh vogelsberg`.
+Beispiel fuer podman-remote unter WSL: `CONTAINER_CMD=podman CONTOURS_WORK_DIR=/mnt/wsl/<ordner>/tiles-germany ./scripts/build_contours.sh vogelsberg`.
 
 **Datenquelle:** `elevation-tiles-prod` GeoTIFF-DEM auf AWS (`https://s3.amazonaws.com/elevation-tiles-prod/geotiff/{z}/{x}/{y}.tif`). Das sind oeffentlich erreichbare Hoehenkacheln mit echten Hoehenwerten in Metern; im aktuellen Skript wird Zoom `12` verwendet.
 

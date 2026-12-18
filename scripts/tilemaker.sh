@@ -55,7 +55,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Server aufloest: der laeuft in einer anderen WSL-Distribution und sieht
 # nichts unter /home, sondern nur was unter /mnt/wsl liegt. Dann zeigt
 # TILEMAKER_WORK_DIR auf ein Verzeichnis der geteilten Platte, etwa
-# /mnt/wsl/code/tiles-germany.
+# /mnt/wsl/<ordner>/tiles-germany.
 WORK_DIR="${TILEMAKER_WORK_DIR:-$PROJECT_ROOT/map/tiles-germany}"
 
 mkdir -p "$WORK_DIR"

@@ -247,7 +247,7 @@ Map<String, dynamic> buildMaplibreStyle(
       // Das Fahrzeug ändert sich bis zu 20-mal je Sekunde. MapLibre zerlegt
       // eine GeoJSON-Quelle bei jeder Änderung in alle sichtbaren Kacheln
       // (bei Zoom 16 ~15); bis Zoom 12 und darüber vergrößert sind es ein
-      // bis zwei. Auf jeep-pi: 300 statt 20 Kachel-Ereignisse je Sekunde,
+      // bis zwei. Auf dem Test-Pi: 300 statt 20 Kachel-Ereignisse je Sekunde,
       // CPU 213 % und Bildlücken über 100 ms beim Wischen.
       if (id == MaplibreOverlay.position) 'maxzoom': maplibrePositionMaxZoom,
     };

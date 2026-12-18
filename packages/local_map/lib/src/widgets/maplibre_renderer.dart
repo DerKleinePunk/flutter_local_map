@@ -176,7 +176,7 @@ class MapLibreRenderer extends StatefulWidget {
   /// Zuletzt gesendete Overlay-Daten je Quelle. Sie liegen in der geparkten
   /// Karte noch vor; eine übernommene Karte bekommt sie nicht noch einmal
   /// (die Route bei jedem Seitenwechsel neu zu senden, ließ den Speicher auf
-  /// jeep-pi um ~170 MB je Stunde wachsen).
+  /// dem Test-Pi um ~170 MB je Stunde wachsen).
   static final Map<String, String> _sentData = {};
 
   /// Wann die letzte Ansicht ging und die Karte geparkt wurde.
@@ -220,7 +220,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
 
   /// Folgt die Kamera nicht (Karte geschoben), reicht das Symbol seltener:
   /// Jede Änderung lässt MapLibre die Beschriftungen neu platzieren, und das
-  /// kostet beim Ausgleiten Bilder (jeep-pi: Lücken über 100 ms).
+  /// kostet beim Ausgleiten Bilder (Test-Pi: Lücken über 100 ms).
   static const Duration _symbolIntervalFree = Duration(milliseconds: 200);
 
   MaplibreNativeApi get _api => MapLibreRenderer._api;
@@ -263,7 +263,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// Kamerafahrt läuft mit Ease-out und ließ das Symbol springen.)
   ///
   /// Ein Timer statt eines Tickers: Die Karte zeichnet MapLibre, Flutter
-  /// müsste dafür kein Bild komponieren (jeep-pi: der Ticker kostete ~40 Prozentpunkte CPU).
+  /// müsste dafür kein Bild komponieren (Test-Pi: der Ticker kostete ~40 Prozentpunkte CPU).
   Timer? _glide;
   int _glideTicks = 0;
   static const Duration _glideFrame = Duration(microseconds: 16667);
@@ -281,7 +281,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// Verschiebung seit Beginn der Geste, als Vektor: Beim Kneifen pendelt
   /// die Mitte je Ereignis hin und her (ein Finger nach dem anderen), das
   /// hebt sich auf. Als Summe der Beträge beendete jedes Kneifen das
-  /// Folgen (jeep-pi, 18.12.).
+  /// Folgen (Test-Pi, 18.12.).
   Offset _gesturePan = Offset.zero;
 
   /// Ab so viel Weg ist es Wischen, und das Folgen endet. Darunter zittert

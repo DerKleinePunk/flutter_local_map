@@ -9,7 +9,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 /// Kacheln, die nicht aus unserem eigenen Bau stammen.
 ///
-/// planetiler (und damit z. B. der Yapaia-Kartenserver) schreibt andere
+/// planetiler (und damit manche fremden Kartenserver) schreibt andere
 /// Metadaten als unser tilemaker-Bau: `version` ist eine Versionsnummer
 /// (`3.16.0` statt `3.0`), und die Kacheln enden bei z14 statt z17. Beides
 /// hat die Karte bis 0.11.1 nicht vertragen - gefunden mit einem

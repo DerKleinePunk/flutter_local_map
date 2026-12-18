@@ -5,7 +5,7 @@ set -euo pipefail
 #
 # Example:
 #   ./scripts/valhalla/fetch_pi_sysroot.sh \
-#     --host 192.168.2.50 \
+#     --host <pi-adresse> \
 #     --user pi \
 #     --out ./map/valhalla/pi-sysroot
 

@@ -11,7 +11,7 @@
   minZoom 10 warf beim Start) (#26).
 - **MapLibre über mln-rs.** `ihs_maplibre_view` auf main 639cf51: MapLibre
   Native über maplibre-native-ffi (mln-rs) statt des eigenen Forks, Gesten
-  über MapLibres eigenen Erkenner. Gerätetests auf jeep-pi am 17. und
+  über MapLibres eigenen Erkenner. Gerätetests auf dem Test-Pi am 17. und
   18.12. (kein Leck im Langlauf, Gesten). Ein Gastgeber legt die Libs aus
   dem README des Plugins dazu.
 - **MapLibre: Folgemodus sieht alle Gesten.** Wischen beendet das Folgen nach
@@ -57,7 +57,7 @@
   MapLibre Native aus dem eigenen Fork (maplibre-native-ffi
   v0.202611.0-carnine.1). Darin ist ein Fehler im Puffer-Pool für
   Uniform-Blöcke korrigiert, der auf dem Raspberry Pi 4 je Stunde rund
-  300 MB Speicher belegte (54-min-Tour auf jeep-pi: 173 → 217 MB statt
+  300 MB Speicher belegte (54-min-Tour auf dem Test-Pi: 173 → 217 MB statt
   167 → 485 MB).
 - **MapLibre: weniger CPU mit fahrendem Fahrzeug.** Die Fahrzeugquelle wird
   nur bis Zoom 12 in Kacheln zerlegt (bisher in jede sichtbare Kachel, bis
@@ -71,7 +71,7 @@
   Ansicht die geparkte Karte, gehen Route, Verkehr und Punkte nicht noch
   einmal hinaus (sie liegen in der Karte noch vor). Bisher wurde bei jedem
   Wechsel die ganze Route neu gesendet; mit Route und Seitenwechseln wuchs
-  der Speicher auf jeep-pi um ~170 MB je Stunde.
+  der Speicher auf dem Test-Pi um ~170 MB je Stunde.
 - **MapLibre: nach langer Pause wieder vollständig.** War die Karte länger
   als die Parkzeit (`MapLibreRenderer.keepAlive`, 5 min) nicht zu sehen, legt
   das Plugin eine neue an; dann gehen Stil, Kamera und Overlays wieder hinaus
@@ -94,7 +94,7 @@
   Bisher sprang das Symbol sofort, und MapLibre zog die Kamera mit eigener
   Ease-out-Fahrt nach; bei Fahrt sah das wie Hüpfen aus. Die Kamera wird
   60-mal je Sekunde per Timer gesetzt (kein Ticker, Flutter zeichnet dafür
-  kein Bild; CPU auf jeep-pi wie 0.13.0), das Symbol höchstens alle 50 ms.
+  kein Bild; CPU auf dem Test-Pi wie 0.13.0), das Symbol höchstens alle 50 ms.
   Sprünge über 250 m werden nicht übergeblendet.
 - **MapLibre: Gesten haben Vorrang.** Solange ein Finger auf der Karte
   liegt, bewegt das Folgen die Kamera nicht; danach folgt sie wieder (wenn
@@ -138,7 +138,7 @@
 
 ## 0.11.2
 
-- **Kacheln aus planetiler** (z. B. vom Yapaia-Kartenserver) öffnen jetzt.
+- **Kacheln aus planetiler** (z. B. von fremden Kartenservern) öffnen jetzt.
   planetiler schreibt in die Metadaten `version = 3.16.0`. Das Paket
   `mbtiles` (0.5.1) liest das Feld als Zahl und brach den Kartenstart ab
   (`FormatException: Invalid double`). local_map übergibt gzip und die
@@ -306,7 +306,7 @@
   der das Fahrzeug schon vorbei ist: Eine Stufe kommt nur, solange das
   Manöver weiter als 60 % von ihr entfernt ist, dieselbe Regel, nach der
   die Ansage auslöst. Bisher stand z. B. „In 300 Metern“ für das
-  Start-Manöver (0 m) im Prepare. Auf carnine-pc rechnete die Stimme am
+  Start-Manöver (0 m) im Prepare. Auf einem Pi 4 rechnete die Stimme am
   Start so zwei Sätze, die nie kamen, zusammen 9,1 s.
   `ManeuverAnnouncer.textsFor` hat dafür `distanceMeters`.
 
@@ -317,7 +317,7 @@
   zu 2; `AnnouncementPolicy.lookaheadMeters`, `lookaheadManeuvers`, 0 =
   aus). Eine Vorwarnstufe steht nur dabei, wenn das Manöver weiter als 60 %
   der Stufe hinter dem vorigen liegt, sonst kommt sie nie. Die Liste beginnt
-  weiter mit dem, was als Nächstes gesprochen wird. Auf carnine-pc kamen die
+  weiter mit dem, was als Nächstes gesprochen wird. Auf einem Pi 4 kamen die
   Ansagen kurz nach dem Losfahren 3,5–7,3 s zu spät: Das Prepare für ein
   dichtes Manöver kam erst beim Vorbeifahren am vorigen, im selben
   Augenblick wie seine Ansage.
@@ -328,7 +328,7 @@
   kommen können, in Sprechreihenfolge (Vorwarnungen absteigend, dann
   „jetzt“). Wechselt die Tempoklasse, kommt ein neues `AnnouncementPrepare`
   mit den noch offenen Sätzen. Der Wechsel hat 10 km/h Hysterese
-  (`AnnouncementPolicy.fastHysteresisMps`). Auf carnine-pc rechnete die
+  (`AnnouncementPolicy.fastHysteresisMps`). Auf einem Pi 4 rechnete die
   Stimme bei Landstraßentempo sonst zuerst die 1-km- und 400-m-Sätze (je
   3–7 s), und die 300-m-Ansage kam zu spät.
 
@@ -438,11 +438,11 @@
 - `MapConfig.rasterTilesPerFrame`: wie viele neue Kacheln der Raster-Modus
   pro Frame rastert, `0` = unbegrenzt (Default, wie bisher). Kommen beim
   Schieben oder Zoomen viele Kacheln auf einmal, rastert die Engine sonst
-  alle vor dem nächsten Frame. Auf carnine-pc (Pi 4) halbiert `2` im Mittel
+  alle vor dem nächsten Frame. Auf einem Pi 4 halbiert `2` im Mittel
   die Zeit in langen Frames, die Karte füllt sich dafür etwas später.
 - Braucht vector_map_tiles aus dem Fork `local_map_pi` ab a7ccd5f. Seit 4de0ba4
   schreibt der Fork Kacheln aus MBTiles nicht mehr in den Dateicache
-  `/tmp/.vector_map` (dazu vector_map_tiles_mbtiles ab 3342bab); auf carnine-pc
+  `/tmp/.vector_map` (dazu vector_map_tiles_mbtiles ab 3342bab); auf einem Pi 4
   sank dadurch die Rechenzeit der Oberfläche beim Schieben um etwa 30 %.
 
 ## 0.5.1

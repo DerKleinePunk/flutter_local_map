@@ -12,7 +12,7 @@ import 'map_camera_bounds.dart' show parseMbtilesBounds;
 // Oeffnet MBTiles, ohne dass das Paket mbtiles die Metadaten selbst liest.
 //
 // mbtiles 0.5.1 liest `version` mit double.parse. planetiler (und damit
-// z. B. der Yapaia-Kartenserver) schreibt dort eine Versionsnummer wie
+// z. B. manche fremden Kartenserver) schreibt dort eine Versionsnummer wie
 // `3.16.0` - die Karte brach dann beim Start ab. Die Metadaten liest
 // local_map selbst und tolerant; gzip und die Zoomgrenzen werden deshalb
 // hier mitgegeben, sonst holt mbtiles sie sich aus `getMetadata()`.

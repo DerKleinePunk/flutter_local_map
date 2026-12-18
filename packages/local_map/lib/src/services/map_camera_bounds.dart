@@ -132,7 +132,7 @@ double? minZoomForBounds(LatLngBounds? bounds) {
 /// ("Overzoom"). Ohne Metadaten gilt [configured].
 ///
 /// Bis [overzoomUntil] darf die Kamera auch dann, wenn die Kacheln frueher
-/// enden: planetiler (und damit z. B. Yapaia) baut bis z14, unsere eigenen
+/// enden: planetiler (und damit manche fremden Kartenserver) baut bis z14, unsere eigenen
 /// Kacheln bis z17. Ohne diese Regel bliebe die Kamera bei fremden Kacheln
 /// auf z14 stehen. `overzoomUntil <= fromMetadata` laesst den Wert aus den
 /// Metadaten unveraendert.

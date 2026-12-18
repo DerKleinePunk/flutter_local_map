@@ -191,11 +191,11 @@ Voraussetzungen auf dem Host:
 
 Empfohlene Reihenfolge:
 
-1) Pi-Sysroot ziehen (hier mit deiner Pi-IP `192.168.2.50`):
+1) Pi-Sysroot ziehen (mit der Adresse deines Pi statt `<pi-adresse>`):
 
 ```bash
 ./scripts/valhalla/fetch_pi_sysroot.sh \
-  --host 192.168.2.50 \
+  --host <pi-adresse> \
   --user <pi-user> \
   --out ./map/valhalla/pi-sysroot
 ```
@@ -219,7 +219,7 @@ Ergebnis:
 
 ```bash
 ./scripts/valhalla/deploy_valhalla_pi.sh \
-  --host 192.168.2.50 \
+  --host <pi-adresse> \
   --user <pi-user> \
   --archive ./map/valhalla/valhalla-aarch64.tar.gz \
   --target /opt/valhalla \
@@ -237,14 +237,14 @@ SSH-Key-Login einrichten (empfohlen, keine Passwort-Prompts bei ssh/scp/rsync):
 mkdir -p ~/.ssh
 chmod 700 ~/.ssh
 [[ -f ~/.ssh/id_ed25519 ]] || ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N "" -C "wsl-valhalla-$(hostname)"
-ssh-copy-id -i ~/.ssh/id_ed25519.pub -o StrictHostKeyChecking=accept-new pi@192.168.2.50
-ssh -o BatchMode=yes -o ConnectTimeout=8 pi@192.168.2.50 'echo KEY_OK'
+ssh-copy-id -i ~/.ssh/id_ed25519.pub -o StrictHostKeyChecking=accept-new pi@<pi-adresse>
+ssh -o BatchMode=yes -o ConnectTimeout=8 pi@<pi-adresse> 'echo KEY_OK'
 ```
 
 Optional: Alias in WSL fuer schnellen Deploy:
 
 ```bash
-echo "alias deploy-pi='cd /mnt/d/Projects/Privat/Flutter/map_local && ./scripts/valhalla/deploy_valhalla_pi.sh --host 192.168.2.50 --user pi --archive ./map/valhalla/valhalla-aarch64.tar.gz --target /home/pi/test/valhalla --data ./map/valhalla/output'" >> ~/.bashrc
+echo "alias deploy-pi='cd <pfad-zum-repo> && ./scripts/valhalla/deploy_valhalla_pi.sh --host <pi-adresse> --user pi --archive ./map/valhalla/valhalla-aarch64.tar.gz --target /home/pi/test/valhalla --data ./map/valhalla/output'" >> ~/.bashrc
 source ~/.bashrc
 deploy-pi
 ```
@@ -299,7 +299,7 @@ Erwartung: JSON mit `trip`, `legs`, `shape`, `maneuvers`.
 
 Seit 2026-09-24 laeuft Valhalla **3.9.0** auf beiden Test-Pis als
 systemd-Dienst `valhalla.service`, nativ, ohne Container, nur auf
-`127.0.0.1:8002`. Auf `jeep-pi` (Debian 13) ist es direkt auf dem Pi aus den
+`127.0.0.1:8002`. Auf einem der beiden (Debian 13) ist es direkt auf dem Pi aus den
 Quellen gebaut (Programme unter `/opt/valhalla`, Bauzeit rund 46 min), mit
 [scripts/valhalla/build_valhalla_on_pi.sh](../scripts/valhalla/build_valhalla_on_pi.sh);
 die Unit dazu ist [scripts/valhalla/valhalla.service](../scripts/valhalla/valhalla.service)
@@ -307,8 +307,8 @@ die Unit dazu ist [scripts/valhalla/valhalla.service](../scripts/valhalla/valhal
 ein anderer Weg als das Cross-Compile weiter oben:
 
 ```bash
-scp scripts/valhalla/build_valhalla_on_pi.sh pi@<pi>:
-ssh pi@<pi> ./build_valhalla_on_pi.sh     # prime_server + Valhalla 3.9.0 nach /opt/valhalla
+scp scripts/valhalla/build_valhalla_on_pi.sh pi@<pi-adresse>:
+ssh pi@<pi-adresse> ./build_valhalla_on_pi.sh     # prime_server + Valhalla 3.9.0 nach /opt/valhalla
 ```
 
 - Die Routing-Kacheln (`valhalla_tiles.tar`, Deutschland, 5 GB) stammen noch
@@ -329,7 +329,7 @@ ssh pi@<pi> ./build_valhalla_on_pi.sh     # prime_server + Valhalla 3.9.0 nach /
 - Beenden per SSH mit `pkill -x valhalla_servic` - der Prozessname ist auf
   15 Zeichen gekuerzt, und `pkill -f` trifft die eigene SSH-Sitzung mit.
 - Vom Entwicklungsrechner aus erreichbar per Tunnel:
-  `ssh -f -N -L 18002:127.0.0.1:8002 jeep-pi`.
+  `ssh -f -N -L 18002:127.0.0.1:8002 pi@<pi-adresse>`.
 
 ## Troubleshooting
 
@@ -344,5 +344,5 @@ ssh pi@<pi> ./build_valhalla_on_pi.sh     # prime_server + Valhalla 3.9.0 nach /
 2. ~~Polyline in `MapView` als Overlay zeichnen.~~ Erledigt.
 3. ~~Healthcheck beim App-Start (Valhalla erreichbar?).~~ Erledigt (`isAvailable()`).
 4. ~~Optional: systemd-Unit fuer Pi statt Docker.~~ Erledigt, siehe oben.
-5. Fuer Carnine2: `libvalhalla` direkt ins Rust-Backend einbinden und den
-   Dienst abschaffen - siehe [plan-carnine2-integration.md](plan-carnine2-integration.md).
+5. Fuer ein Rust-Backend: `libvalhalla` direkt einbinden und den Dienst
+   abschaffen.
