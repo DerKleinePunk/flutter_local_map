@@ -158,6 +158,11 @@ class LocalMapController extends ChangeNotifier {
   String? _rerouteError;
   String? _loggedRerouteError;
   int _rerouteFailures = 0;
+
+  /// Neuberechnungen, die geklappt haben, ohne dass das Fahrzeug danach auf
+  /// die Route kam (Parkplatz, Straße fehlt im Graphen). Sie verlängern die
+  /// Wartezeit wie Fehlschläge, und angesagt wird nur die erste (#22).
+  int _reroutesOffNetwork = 0;
   DateTime? _nextRerouteAt;
   final StreamController<bool> _offRouteChanges =
       StreamController<bool>.broadcast();
@@ -423,6 +428,7 @@ class LocalMapController extends ChangeNotifier {
     if (!rerouted) {
       _rerouteCount = 0;
       _rerouteFailures = 0;
+      _reroutesOffNetwork = 0;
       _rerouteError = null;
       _loggedRerouteError = null;
       _nextRerouteAt = null;
@@ -522,6 +528,11 @@ class LocalMapController extends ChangeNotifier {
     _headingFilter.update(fix);
     _progress = _trackFix(fix);
     _setOffRoute(_progress?.offRoute ?? false);
+    final progress = _progress;
+    if (progress != null &&
+        progress.distanceToRouteMeters <= offRoutePolicy.exitMeters) {
+      _reroutesOffNetwork = 0;
+    }
     _announce(fix);
     if (_route == null) {
       _updateLocationName(fix.position);
@@ -603,11 +614,12 @@ class LocalMapController extends ChangeNotifier {
     final request = ++_routeRequest;
     _isRerouting = true;
     // Ansagen, was jetzt passiert - nur beim ersten Versuch, nicht bei jeder
-    // Wiederholung nach einem Fehler.
+    // Wiederholung nach einem Fehler oder neben dem Straßennetz.
     final announcer = _announcer;
     if (announcer != null &&
         announcementPolicy.enabled &&
-        _rerouteFailures == 0) {
+        _rerouteFailures == 0 &&
+        _reroutesOffNetwork == 0) {
       _emit(announcer.rerouting());
     }
     _notify();
@@ -621,6 +633,7 @@ class LocalMapController extends ChangeNotifier {
       if (_disposed || request != _routeRequest) return;
       _rerouteCount++;
       _rerouteFailures = 0;
+      _reroutesOffNetwork++;
       _rerouteError = null;
       _loggedRerouteError = null;
       _nextRerouteAt = _clock().add(_rerouteInterval());
@@ -648,11 +661,15 @@ class LocalMapController extends ChangeNotifier {
     }
   }
 
-  /// Wartezeit bis zur nächsten Neuberechnung, nach Fehlschlägen länger.
+  /// Wartezeit bis zur nächsten Neuberechnung, nach Fehlschlägen und nach
+  /// Neuberechnungen ohne Rückkehr auf die Route länger. Die erste nach dem
+  /// Verlassen zählt noch nicht.
   Duration _rerouteInterval() {
     final intervals = offRoutePolicy.rerouteIntervals;
     if (intervals.isEmpty) return Duration.zero;
-    return intervals[math.min(_rerouteFailures, intervals.length - 1)];
+    final step =
+        _rerouteFailures + math.max(0, _reroutesOffNetwork - 1).toInt();
+    return intervals[math.min(step, intervals.length - 1)];
   }
 
   Future<void> _updateLocationName(LatLng position) async {

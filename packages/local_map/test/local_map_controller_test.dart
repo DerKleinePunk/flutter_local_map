@@ -515,6 +515,59 @@ void main() {
       );
     });
 
+    test(
+      'neben dem Strassennetz: laengere Abstaende, eine Ansage (#22)',
+      () async {
+        final events = <AnnouncementEvent>[];
+        map.announcements.listen(events.add);
+        // Jede neue Route liegt wieder auf der alten Linie, das Fahrzeug
+        // bleibt rund 85 m daneben (Parkplatz, Strasse fehlt im Graphen).
+        await leave(1);
+        expect(routing.requests, hasLength(2));
+        routing.pending.last.complete(north);
+        await Future<void>.delayed(Duration.zero);
+
+        final times = <int>[];
+        final start = now;
+        for (var s = 1; s <= 200; s++) {
+          now = start.add(Duration(seconds: s));
+          final before = routing.requests.length;
+          await send(fix(4 + s % 10, east: 0.0012));
+          if (routing.requests.length > before) {
+            times.add(s);
+            routing.pending.last.complete(north);
+            await Future<void>.delayed(Duration.zero);
+          }
+        }
+        // Erste Neuberechnung bei s = 0, danach 15 s, 30 s, dann 60 s.
+        expect(times, [15, 45, 105, 165]);
+        expect(map.rerouteCount, 5);
+        final rerouting = events.whereType<Announcement>().where(
+          (a) => a.text == 'Die Route wird neu berechnet.',
+        );
+        expect(rerouting, hasLength(1));
+
+        // Zurueck auf der Route: Das naechste Verlassen faengt vorn an.
+        now = now.add(const Duration(seconds: 1));
+        await send(fix(15));
+        await send(fix(16));
+        final back = now;
+        await leave(17);
+        now = back.add(const Duration(minutes: 1));
+        final before = routing.requests.length;
+        await send(fix(20, east: 0.0012));
+        expect(routing.requests.length, before + 1);
+        routing.pending.last.complete(north);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          events.whereType<Announcement>().where(
+            (a) => a.text == 'Die Route wird neu berechnet.',
+          ),
+          hasLength(2),
+        );
+      },
+    );
+
     test('beim Verlassen einmal: Die Route wird neu berechnet', () async {
       final events = <AnnouncementEvent>[];
       map.announcements.listen(events.add);
