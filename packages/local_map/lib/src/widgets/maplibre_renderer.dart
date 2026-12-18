@@ -16,6 +16,7 @@ import '../services/offline_geocoder.dart' show GeocoderResult;
 import '../config/map_config.dart';
 import '../controller/local_map_controller.dart';
 import '../navigation/heading_filter.dart' show shortestTurn;
+import '../navigation/route_traffic.dart' show RouteTraffic;
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
 import '../services/mbtiles_sources.dart'
@@ -131,6 +132,10 @@ class MapLibreRenderer extends StatefulWidget {
     _now = DateTime.now;
     _forgetParkedMap();
   }
+
+  /// Für Tests: wie oft die Route als GeoJSON gebaut wurde.
+  @visibleForTesting
+  static int debugRouteBuilds = 0;
 
   /// Für Tests: die Uhr, an der die Parkzeit gemessen wird.
   @visibleForTesting
@@ -529,22 +534,56 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     for (final p in l) (p.latitude, p.longitude),
   ];
 
+  /// Eingaben, aus denen die Overlays zuletzt gebaut wurden. Der Listener
+  /// läuft bei jedem Fix; Route und Verkehr neu zu kodieren kostete bei
+  /// einer langen Route jedes Mal eine große Zeichenkette im UI-Thread
+  /// (#17). Der Controller ersetzt die Listen, statt sie zu ändern.
+  List<LatLng>? _builtRoute;
+  RouteTraffic? _builtTraffic;
+  MapLayerStyle? _builtTrafficStyle;
+  (GeocoderResult?, GeocoderResult?, GeocoderResult?)? _builtPoints;
+
   void _pushOverlays() {
     if (_viewId == null || _styleJson == null) return;
     final c = _controller;
-    _send(MaplibreOverlay.route, lineGeoJson(_pts(c.routePoints)));
+    final route = c.routePoints;
+    // Nach einem neuen Stil (leere Quellen) ist _sent leer: dann neu senden.
+    final routeChanged = !identical(route, _builtRoute);
+    if (routeChanged || !_sent.containsKey(MaplibreOverlay.route)) {
+      _builtRoute = route;
+      MapLibreRenderer.debugRouteBuilds++;
+      _send(MaplibreOverlay.route, lineGeoJson(_pts(route)));
+    }
     final traffic = c.routeTraffic;
-    _send(
-      MaplibreOverlay.traffic,
-      coloredLinesGeoJson([
-        if (traffic != null && c.routePoints.isNotEmpty)
-          for (final span in traffic.spans)
-            (_pts(span.points), widget.layerStyle.trafficColor(span.severity)),
-      ]),
-    );
+    final style = widget.layerStyle;
+    if (!identical(traffic, _builtTraffic) ||
+        !identical(style, _builtTrafficStyle) ||
+        routeChanged ||
+        !_sent.containsKey(MaplibreOverlay.traffic)) {
+      _builtTraffic = traffic;
+      _builtTrafficStyle = style;
+      _send(
+        MaplibreOverlay.traffic,
+        coloredLinesGeoJson([
+          if (traffic != null && route.isNotEmpty)
+            for (final span in traffic.spans)
+              (_pts(span.points), style.trafficColor(span.severity)),
+        ]),
+      );
+    }
     final start = c.start;
     final destination = c.destination;
     final highlight = c.highlightedPlace;
+    final points = (start, destination, highlight);
+    final built = _builtPoints;
+    if (built != null &&
+        identical(built.$1, start) &&
+        identical(built.$2, destination) &&
+        identical(built.$3, highlight) &&
+        _sent.containsKey(MaplibreOverlay.points)) {
+      return;
+    }
+    _builtPoints = points;
     _send(
       MaplibreOverlay.points,
       pointsGeoJson([

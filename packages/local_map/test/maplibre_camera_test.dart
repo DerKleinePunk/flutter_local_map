@@ -646,6 +646,22 @@ void main() {
       );
     });
 
+    testWidgets('fixes do not rebuild the route GeoJSON (#17)', (tester) async {
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.setRoute(route);
+      await tester.pump();
+      final builds = MapLibreRenderer.debugRouteBuilds;
+      map.followPosition = true;
+      for (var i = 0; i < 5; i++) {
+        await drive(tester, 0);
+      }
+      expect(MapLibreRenderer.debugRouteBuilds, builds);
+
+      map.setRoute(null);
+      await tester.pump();
+      expect(MapLibreRenderer.debugRouteBuilds, builds + 1);
+    });
+
     testWidgets('a page change sends neither style nor route again', (
       tester,
     ) async {
