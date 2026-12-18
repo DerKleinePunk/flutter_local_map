@@ -308,12 +308,24 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// neu gebaut.
   ColorScheme? _styleScheme;
 
+  /// Wartet, bis das Thema zur Ruhe kommt. MaterialApp blendet ein neues
+  /// Thema über mehrere Frames ein; jeder Frame bringt ein Zwischen-Schema.
+  /// Bisher entstand für jedes ein neuer Stil, den MapLibre ganz neu lud
+  /// (Quellen, Glyphen, Kacheln): ~9-mal je Tag/Nacht-Wechsel (#34).
+  Timer? _themeSettle;
+  static const _themeSettleDelay = Duration(milliseconds: 250);
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final scheme = _styleScheme;
     if (scheme != null && scheme != Theme.of(context).colorScheme) {
-      _loadStyle();
+      _themeSettle?.cancel();
+      _themeSettle = Timer(_themeSettleDelay, () {
+        if (mounted && _styleScheme != Theme.of(context).colorScheme) {
+          _loadStyle();
+        }
+      });
     }
   }
 
@@ -368,6 +380,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _controller.removeListener(_pushOverlays);
     _controller.detachView(this);
     _glide?.cancel();
+    _themeSettle?.cancel();
     _ownedController?.dispose();
     super.dispose();
   }

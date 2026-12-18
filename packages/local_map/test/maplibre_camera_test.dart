@@ -205,9 +205,11 @@ void main() {
     required MapConfig config,
     String? mbtiles,
     Duration followAnimation = Duration.zero,
+    ThemeData? theme,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme,
         home: SizedBox(
           width: 800,
           height: 600,
@@ -800,6 +802,38 @@ void main() {
       map.setRoute(null);
       await tester.pump();
       expect(api.geoJson[MaplibreOverlay.route], routes + 1);
+    });
+
+    testWidgets('a theme change builds the style once, not per frame (#34)', (
+      tester,
+    ) async {
+      ThemeData theme(Brightness b) => ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.blue,
+          brightness: b,
+        ),
+      );
+      final config = MapConfig(maxZoom: 17, followZoom: 16);
+      await pumpMap(tester, config: config, theme: theme(Brightness.light));
+      expect(api.styles, 1);
+
+      // MaterialApp animates the theme: every frame brings an in-between
+      // colour scheme.
+      await pumpMap(tester, config: config, theme: theme(Brightness.dark));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(api.styles, 2, reason: 'one new style for the new theme');
     });
 
     testWidgets('after the keep-alive the new map gets everything again', (

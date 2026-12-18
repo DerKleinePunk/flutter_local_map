@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+- **MapLibre: ein Stil je Themawechsel.** MaterialApp blendet ein neues
+  Thema über mehrere Frames ein; für jedes Zwischen-Schema entstand ein
+  neuer Stil, den MapLibre ganz neu lud (am Pi ~9-mal je Tag/Nacht-Wechsel).
+  Der Stil wird jetzt erst gebaut, wenn das Thema 250 ms ruht (#34).
 - **DATEX II: Gültigkeit bei jedem Lesen.** Eine Sperrung, deren Ende
   vorbei ist, fällt weg, und eine geplante Baustelle kommt dazu, auch wenn
   der Feed mit 304/204 unverändert bleibt (#27).
