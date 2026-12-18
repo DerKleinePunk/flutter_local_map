@@ -300,8 +300,12 @@ class ManeuverAnnouncer {
     for (final step in steps.reversed) {
       if (_inStep(toManeuver, step)) {
         if (_firedSteps.contains(step)) break;
+        // Erledigt sind alle Stufen darüber und die der anderen Tempoklasse,
+        // deren Bereich in den dieser Stufe hineinreicht: Nach "In 400
+        // Metern" und Bremsen unter die Schwelle sagte "In 300 Metern"
+        // dasselbe noch einmal (#23).
         for (final s in _allSteps) {
-          if (s >= step) _firedSteps.add(s);
+          if (s > step * 0.6) _firedSteps.add(s);
         }
         events.add(
           Announcement(
