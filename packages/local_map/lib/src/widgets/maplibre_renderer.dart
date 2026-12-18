@@ -245,8 +245,21 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   _Pose? _shown;
   Duration? _symbolSentAt;
 
-  /// Finger auf der Karte: die Kamera gehört der Geste.
+  /// Finger auf der Karte: die Kamera gehört der Geste - und danach noch,
+  /// bis [_syncCamera] gelesen hat, was MapLibre daraus gemacht hat
+  /// (Doppeltipp, Ausgleiten). Sonst setzte die nächste Folge-Kamera den
+  /// alten Zoom zurück (#18).
   bool _gesturing = false;
+
+  /// Weg der Finger seit Beginn der Geste, in Pixeln.
+  double _gesturePan = 0;
+
+  /// Ab so viel Weg ist es Wischen, und das Folgen endet. Darunter zittert
+  /// nur ein Tipp.
+  static const double _panEndsFollowPx = 8;
+
+  /// Zählt Gesten, damit ein spätes Einlesen eine neue Geste nicht beendet.
+  int _gestureSerial = 0;
 
   @override
   void initState() {
@@ -645,17 +658,33 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   }
 
   void _onGesture(GesturePhase phase, Offset pan, double scale) {
-    if (phase == GesturePhase.begin) _gesturing = true;
+    if (phase == GesturePhase.begin) {
+      _gesturing = true;
+      _gesturePan = 0;
+      _gestureSerial++;
+    }
     if (phase == GesturePhase.end) {
-      _gesturing = false;
+      final serial = _gestureSerial;
       // MapLibre kennt den echten Zoom und die Mitte nach der Geste, und
-      // noch einmal, wenn die Karte ausgeglitten ist (Schwung, ~1 s).
-      Future<void>.delayed(const Duration(milliseconds: 300), _syncCamera);
-      Future<void>.delayed(const Duration(milliseconds: 1500), _syncCamera);
+      // noch einmal, wenn die Karte ausgeglitten ist (Schwung, ~1 s). Bis
+      // zum ersten Einlesen bleibt die Kamera beim Finger.
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        if (serial != _gestureSerial) return;
+        _syncCamera();
+        _gesturing = false;
+        final fix = _controller.position;
+        if (fix != null && _controller.followPosition) positionChanged(fix);
+      });
+      Future<void>.delayed(const Duration(milliseconds: 1500), () {
+        if (serial == _gestureSerial && !_gesturing) _syncCamera();
+      });
     }
     if (phase == GesturePhase.update) {
       // Wischen beendet das Folgen, Zoomen nicht (wie bei flutter_map).
-      if (pan.distanceSquared > 4 && _controller.followPosition) {
+      // Gezählt wird der Weg über die ganze Geste: langsames Ziehen kommt
+      // in vielen kleinen Schritten (#18).
+      _gesturePan += pan.distance;
+      if (_gesturePan > _panEndsFollowPx && _controller.followPosition) {
         _controller.followPosition = false;
       }
       if (scale != 1 && scale > 0) {

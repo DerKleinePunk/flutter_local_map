@@ -111,8 +111,11 @@ class _FakeApi implements MaplibreNativeApi {
   ViewStats? stats(int viewId) => null;
   @override
   ViewStatus? status(int viewId) => null;
+
+  /// What the native map reports after a gesture; `null` = unknown.
+  MapCamera? native;
   @override
-  MapCamera? getCamera(int viewId) => null;
+  MapCamera? getCamera(int viewId) => native;
   @override
   bool get pointerInput => false;
   @override
@@ -367,9 +370,82 @@ void main() {
 
       view.onGesture!(GesturePhase.end, Offset.zero, 1);
       await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        api.cams.length,
+        cams,
+        reason: 'until the camera is read back it still belongs to the user',
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 100));
       expect(api.cams.length, greaterThan(cams), reason: 'follows again');
-      // The camera is read back after the gesture and after the glide.
+      // ... and once more after the glide.
       await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a slow drag in small steps ends following (#18)', (
+      tester,
+    ) async {
+      freshController();
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.followPosition = true;
+      final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+      view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+      for (var i = 0; i < 6; i++) {
+        view.onGesture!(GesturePhase.update, const Offset(1.5, 0), 1);
+      }
+      expect(map.followPosition, isFalse);
+      view.onGesture!(GesturePhase.end, Offset.zero, 1);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a tap with jitter does not end following', (tester) async {
+      freshController();
+      await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+      map.followPosition = true;
+      final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+      view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+      view.onGesture!(GesturePhase.update, const Offset(1, 1), 1);
+      view.onGesture!(GesturePhase.end, Offset.zero, 1);
+      expect(map.followPosition, isTrue);
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('a double tap zoom is kept while following (#18)', (
+      tester,
+    ) async {
+      freshController();
+      await pumpMap(
+        tester,
+        config: MapConfig(maxZoom: 17, followZoom: 14),
+        followAnimation: glide,
+      );
+      map.followPosition = true;
+      await fix(tester, a);
+      await tester.pump(const Duration(seconds: 1));
+      final view = tester.widget<MaplibreView>(find.byType(MaplibreView));
+      // Two taps: begin and end each, no scale reported. MapLibre zoomed
+      // to 15 (local_map) by itself.
+      final before = api.cams.length;
+      for (var i = 0; i < 2; i++) {
+        view.onGesture!(GesturePhase.begin, Offset.zero, 1);
+        view.onGesture!(GesturePhase.end, Offset.zero, 1);
+      }
+      api.native = const MapCamera(
+        latitude: 50.36,
+        longitude: 9.42,
+        zoom: 15 + maplibreZoomOffset,
+        bearing: 0,
+        pitch: 0,
+      );
+      await fix(tester, b);
+      await tester.pump(const Duration(seconds: 2));
+      // No follow camera with the old zoom in between: it would have undone
+      // the double tap.
+      final after = api.cams.sublist(before);
+      expect(after, isNotEmpty);
+      expect(after.where((c) => c.zoom == 14 + maplibreZoomOffset), isEmpty);
+      expect(api.cams.last.zoom, 15 + maplibreZoomOffset);
+      expect(map.zoom.value, 15);
     });
 
     testWidgets('a far jump is not glided', (tester) async {
