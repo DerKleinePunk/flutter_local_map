@@ -40,6 +40,8 @@ RoutingResult _lRoute() => const RoutingResult(
 );
 
 void main() {
+  _turnaroundTests();
+
   test('Mitte des ersten Schenkels: Rechts-Manoever 500 m voraus', () {
     final tracker = RouteTracker(_lRoute());
     expect(tracker.lengthMeters, closeTo(2000, 20));
@@ -137,5 +139,75 @@ void main() {
       expect(shortestTurn(10, 350), -20);
       expect(shortestTurn(0, 180), 180);
     });
+  });
+}
+
+/// Hin auf der einen Fahrbahn einer Schnellstrasse, an der Anschlussstelle
+/// gewendet, zurueck auf der anderen, rund 14 m daneben (#21).
+RoutingResult _turnaroundRoute() => const RoutingResult(
+  geometry: [
+    RoutingPoint(lat: 50.000, lon: 9.000),
+    RoutingPoint(lat: 50.003, lon: 9.000),
+    RoutingPoint(lat: 50.006, lon: 9.000), // Wendeschleife, Index 2
+    RoutingPoint(lat: 50.006, lon: 9.0002),
+    RoutingPoint(lat: 50.003, lon: 9.0002),
+    RoutingPoint(lat: 50.001, lon: 9.0002), // Ziel, Index 5
+  ],
+  distanceMeters: 1240,
+  durationSeconds: 60,
+  maneuvers: [
+    RoutingManeuver(
+      instruction: 'Nach Norden fahren.',
+      lengthKm: 0.6,
+      timeSeconds: 30,
+      type: 1,
+      beginShapeIndex: 0,
+    ),
+    RoutingManeuver(
+      instruction: 'Bitte wenden.',
+      lengthKm: 0.64,
+      timeSeconds: 30,
+      type: 12,
+      beginShapeIndex: 2,
+    ),
+    RoutingManeuver(
+      instruction: 'Ziel erreicht.',
+      lengthKm: 0,
+      timeSeconds: 0,
+      type: 4,
+      beginShapeIndex: 5,
+    ),
+  ],
+);
+
+void _turnaroundTests() {
+  // Auf der Hinfahrt, aber naeher an der Gegenfahrbahn (Rauschen).
+  const noisy = LatLng(50.0035, 9.00013);
+
+  test('Kurs nach Norden: verrauschter Fix bleibt auf der Hinfahrt (#21)', () {
+    final tracker = RouteTracker(_turnaroundRoute());
+    tracker.update(const LatLng(50.003, 9.0), headingDegrees: 0, speedMps: 25);
+    final p = tracker.update(noisy, headingDegrees: 2, speedMps: 25)!;
+    expect(p.nextManeuverIndex, 1, reason: 'Wenden kommt noch');
+    expect(p.distanceToNextManeuverMeters, closeTo(278, 10));
+    expect(p.distanceToRouteMeters, closeTo(9, 1));
+  });
+
+  test('ohne Kurs (Stand) gilt weiter der naechste Abschnitt', () {
+    final tracker = RouteTracker(_turnaroundRoute());
+    tracker.update(const LatLng(50.003, 9.0));
+    final p = tracker.update(noisy)!;
+    expect(p.nextManeuverIndex, 2);
+  });
+
+  test('nach dem Wenden rastet die Rueckfahrt ein', () {
+    final tracker = RouteTracker(_turnaroundRoute());
+    tracker.update(const LatLng(50.0059, 9.0), headingDegrees: 0, speedMps: 15);
+    final p = tracker.update(
+      const LatLng(50.0045, 9.00007),
+      headingDegrees: 180,
+      speedMps: 25,
+    )!;
+    expect(p.nextManeuverIndex, 2);
   });
 }

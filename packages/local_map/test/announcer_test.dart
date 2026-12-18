@@ -209,6 +209,26 @@ void main() {
     expect(spoken.last, 'Rechts auf Amthof abbiegen. Dann das Ziel.');
   });
 
+  test('ein einzelner Fix voraus schaltet die Ecke nicht stumm (#21)', () {
+    final positions = <double>[0, 200, 400, 650, 1500, 700, 800, 900, 960, 990];
+    final spoken = _spoken(_drive(positions: positions));
+    expect(spoken, contains('In 300 Metern rechts auf Amthof abbiegen.'));
+    expect(spoken.last, 'Rechts auf Amthof abbiegen. Dann das Ziel.');
+    expect(
+      spoken.where((t) => t.startsWith('In 300 Metern rechts')),
+      hasLength(1),
+    );
+  });
+
+  test('zwei Fixes voraus: das Manoever gilt als passiert', () {
+    final positions = <double>[0, 200, 650, 1500, 1510, 700, 800, 960, 990];
+    final spoken = _spoken(_drive(positions: positions));
+    expect(
+      spoken,
+      isNot(contains('Rechts auf Amthof abbiegen. Dann das Ziel.')),
+    );
+  });
+
   test('Tempoklasse wechselt: neues Prepare, Ansage war vorbereitet', () {
     // Bis 300 m Landstrasse, dann schnell: 400 m ist vorbei, 300 m gilt
     // nicht mehr - aber "jetzt" und die Ziel-Stufen passen.
