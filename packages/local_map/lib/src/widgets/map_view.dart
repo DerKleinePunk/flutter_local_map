@@ -1277,6 +1277,9 @@ class _FlutterMapRendererState extends State<_FlutterMapRenderer>
 
   Widget _buildMap(BuildContext context) {
     return FlutterMap(
+      // Ein neuer Controller bringt einen neuen MapController mit; FlutterMap
+      // ruft onMapReady nur beim Anlegen, also neu anlegen (#19).
+      key: ValueKey(_mapController),
       mapController: _mapController,
       options: MapOptions(
         backgroundColor:
