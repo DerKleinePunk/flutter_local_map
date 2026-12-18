@@ -1,5 +1,20 @@
 # Changelog
 
+## Unveröffentlicht
+
+- **MapLibre: Optionen wirken sofort.** Der Renderer übernimmt eine neue
+  Konfiguration (Folge-Zoom aus den Optionen), einen neuen Controller und
+  neue Karte, Farben oder ein neues Thema, ohne neu zu entstehen (#13).
+- **MapLibre: Start in den Kacheln statt bei 0/0.** Ohne `MapConfig.center`
+  startet die Kamera in der Mitte der Kacheln. Zoomgrenzen und
+  Kachelabdeckung gelten wie bei flutter_map; was eine Geste darüber hinaus
+  schiebt, geht danach zurück (#16).
+- **MapLibre: keine schwarze Karte bei fehlender, kaputter oder
+  Raster-Datei.** Der Renderer meldet den Fehler, flutter_map übernimmt
+  (#15).
+- **MapLibre: Seitenwechsel behält Zoom und Mitte.** Die übernommene,
+  geparkte Karte gibt ihre Kamera an den neuen Renderer weiter (#12).
+
 ## 0.14.2
 
 - **MapLibre: Speicherleck behoben.** `ihs_maplibre_view` v0.2.1 holt
