@@ -56,6 +56,9 @@ class OffRoutePolicy {
 
   /// Abstände zwischen zwei Neuberechnungen. Nach jedem Fehlschlag gilt der
   /// nächste Eintrag, der letzte bleibt; ein Erfolg fängt wieder vorn an.
+  /// Kommt das Fahrzeug nach einer gelungenen Neuberechnung nicht auf die
+  /// neue Route (Straße fehlt im Graphen), zählt die nächste wie ein
+  /// Fehlschlag.
   final List<Duration> rerouteIntervals;
 }
 

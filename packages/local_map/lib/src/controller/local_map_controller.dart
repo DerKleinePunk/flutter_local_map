@@ -124,6 +124,15 @@ class LocalMapController extends ChangeNotifier {
 
   StreamSubscription<PositionFix>? _positionSubscription;
   LocalMapViewHandle? _view;
+
+  /// Ob [_view] Kamerabefehle schon ausführen kann ([viewReady]).
+  bool _viewReady = false;
+
+  /// Übersicht oder Ort, solange keine fertige Ansicht da war, die sie
+  /// zeigen konnte. Kommt eine, holt sie das nach - ohne das stand die
+  /// Kamera beim Öffnen der Karte am Startpunkt, und der Folgemodus war
+  /// trotzdem aus (#20).
+  _PendingCamera? _pendingCamera;
   int _routeRequest = 0;
   bool _disposed = false;
 
@@ -158,6 +167,11 @@ class LocalMapController extends ChangeNotifier {
   String? _rerouteError;
   String? _loggedRerouteError;
   int _rerouteFailures = 0;
+
+  /// Neuberechnungen, die geklappt haben, ohne dass das Fahrzeug danach auf
+  /// die Route kam (Parkplatz, Straße fehlt im Graphen). Sie verlängern die
+  /// Wartezeit wie Fehlschläge, und angesagt wird nur die erste (#22).
+  int _reroutesOffNetwork = 0;
   DateTime? _nextRerouteAt;
   final StreamController<bool> _offRouteChanges =
       StreamController<bool>.broadcast();
@@ -200,7 +214,10 @@ class LocalMapController extends ChangeNotifier {
   set followPosition(bool value) {
     if (_followPosition == value) return;
     _followPosition = value;
-    if (value) _view?.followStarted();
+    if (value) {
+      _pendingCamera = null;
+      _view?.followStarted();
+    }
     _notify();
     _refollow();
   }
@@ -327,7 +344,13 @@ class LocalMapController extends ChangeNotifier {
     _highlightedPlace = place;
     _followPosition = false;
     _notify();
-    _view?.moveToPlace(place);
+    final view = _view;
+    if (view != null && _viewReady) {
+      _pendingCamera = null;
+      view.moveToPlace(place);
+    } else {
+      _pendingCamera = _PendingCamera.place(place);
+    }
   }
 
   void clearHighlight() {
@@ -423,6 +446,7 @@ class LocalMapController extends ChangeNotifier {
     if (!rerouted) {
       _rerouteCount = 0;
       _rerouteFailures = 0;
+      _reroutesOffNetwork = 0;
       _rerouteError = null;
       _loggedRerouteError = null;
       _nextRerouteAt = null;
@@ -522,6 +546,11 @@ class LocalMapController extends ChangeNotifier {
     _headingFilter.update(fix);
     _progress = _trackFix(fix);
     _setOffRoute(_progress?.offRoute ?? false);
+    final progress = _progress;
+    if (progress != null &&
+        progress.distanceToRouteMeters <= offRoutePolicy.exitMeters) {
+      _reroutesOffNetwork = 0;
+    }
     _announce(fix);
     if (_route == null) {
       _updateLocationName(fix.position);
@@ -603,11 +632,12 @@ class LocalMapController extends ChangeNotifier {
     final request = ++_routeRequest;
     _isRerouting = true;
     // Ansagen, was jetzt passiert - nur beim ersten Versuch, nicht bei jeder
-    // Wiederholung nach einem Fehler.
+    // Wiederholung nach einem Fehler oder neben dem Straßennetz.
     final announcer = _announcer;
     if (announcer != null &&
         announcementPolicy.enabled &&
-        _rerouteFailures == 0) {
+        _rerouteFailures == 0 &&
+        _reroutesOffNetwork == 0) {
       _emit(announcer.rerouting());
     }
     _notify();
@@ -621,6 +651,7 @@ class LocalMapController extends ChangeNotifier {
       if (_disposed || request != _routeRequest) return;
       _rerouteCount++;
       _rerouteFailures = 0;
+      _reroutesOffNetwork++;
       _rerouteError = null;
       _loggedRerouteError = null;
       _nextRerouteAt = _clock().add(_rerouteInterval());
@@ -648,11 +679,15 @@ class LocalMapController extends ChangeNotifier {
     }
   }
 
-  /// Wartezeit bis zur nächsten Neuberechnung, nach Fehlschlägen länger.
+  /// Wartezeit bis zur nächsten Neuberechnung, nach Fehlschlägen und nach
+  /// Neuberechnungen ohne Rückkehr auf die Route länger. Die erste nach dem
+  /// Verlassen zählt noch nicht.
   Duration _rerouteInterval() {
     final intervals = offRoutePolicy.rerouteIntervals;
     if (intervals.isEmpty) return Duration.zero;
-    return intervals[math.min(_rerouteFailures, intervals.length - 1)];
+    final step =
+        _rerouteFailures + math.max(0, _reroutesOffNetwork - 1).toInt();
+    return intervals[math.min(step, intervals.length - 1)];
   }
 
   Future<void> _updateLocationName(LatLng position) async {
@@ -692,8 +727,14 @@ class LocalMapController extends ChangeNotifier {
   /// gedrehte Übersicht legt die Route quer. Folgt die Karte wieder und ist
   /// [headingUp] an, dreht sie von selbst wieder mit.
   void _showOverview() {
-    _view?.resetRotation();
-    _view?.fitRoute(_routePoints);
+    final view = _view;
+    if (view == null || !_viewReady) {
+      _pendingCamera = const _PendingCamera.overview();
+      return;
+    }
+    _pendingCamera = null;
+    view.resetRotation();
+    view.fitRoute(_routePoints);
   }
 
   void _notify() {
@@ -703,11 +744,33 @@ class LocalMapController extends ChangeNotifier {
   // --- nur für MapView -----------------------------------------------------
 
   /// Hängt eine Ansicht ein. Nur für [MapView].
-  void attachView(LocalMapViewHandle view) => _view = view;
+  void attachView(LocalMapViewHandle view) {
+    _view = view;
+    _viewReady = false;
+  }
 
   /// Hängt die Ansicht wieder aus. Nur für [MapView].
   void detachView(LocalMapViewHandle view) {
-    if (identical(_view, view)) _view = null;
+    if (!identical(_view, view)) return;
+    _view = null;
+    _viewReady = false;
+  }
+
+  /// Die Ansicht kann jetzt Kamerabefehle ausführen. Nur für [MapView].
+  /// Was vorher nicht ankam (Übersicht, Ort), holt sie jetzt nach.
+  void viewReady(LocalMapViewHandle view) {
+    if (!identical(_view, view)) return;
+    _viewReady = true;
+    final pending = _pendingCamera;
+    _pendingCamera = null;
+    if (pending == null || _followPosition) return;
+    final place = pending.place;
+    if (place != null) {
+      view.moveToPlace(place);
+    } else if (_routePoints.isNotEmpty) {
+      view.resetRotation();
+      view.fitRoute(_routePoints);
+    }
   }
 
   /// Meldet den Zustand der geladenen Kacheln. Nur für [MapView].
@@ -746,4 +809,13 @@ class LocalMapController extends ChangeNotifier {
     }
     super.dispose();
   }
+}
+
+/// Ein Kamerabefehl, der noch keine fertige Ansicht hatte.
+class _PendingCamera {
+  const _PendingCamera.overview() : place = null;
+  const _PendingCamera.place(GeocoderResult this.place);
+
+  /// `null` = Übersicht über die Route.
+  final GeocoderResult? place;
 }

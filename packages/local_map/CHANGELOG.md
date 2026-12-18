@@ -1,5 +1,21 @@
 # Changelog
 
+## Unveröffentlicht
+
+- **Ansagen: kein doppeltes „In 300 Metern“ nach „In 400 Metern“** beim
+  Bremsen unter die Temposchwelle (#23).
+- **Keine endlose Neuberechnung neben dem Straßennetz** (Parkplatz, Straße
+  fehlt im Graphen). Gelungene Neuberechnungen ohne Rückkehr auf die Route
+  verlängern die Wartezeit wie Fehlschläge (15 → 30 → 60 s), „Die Route
+  wird neu berechnet.“ kommt einmal je Verlassen (#22).
+- **Ein verrauschter Fix schaltet keine Manöver mehr stumm.** Beim Einrasten
+  zählt während der Fahrt der Kurs mit (Gegenfahrbahn hinter einer
+  Wendeschleife), und springt der Index nur einen Fix lang nach vorn, geht
+  der Announcer zum vorigen Manöver zurück (#21).
+- **Übersicht und `showPlace` ohne fertige Karte gehen nicht mehr verloren.**
+  Der Controller holt sie nach, sobald die Ansicht bereit ist (neu:
+  `LocalMapController.viewReady`, nur für die Ansichten) (#20).
+
 ## 0.14.2
 
 - **MapLibre: Speicherleck behoben.** `ihs_maplibre_view` v0.2.1 holt

@@ -180,6 +180,16 @@ class ManeuverAnnouncer {
   final Set<int> _firedSteps = <int>{};
   bool _firedNow = false;
 
+  /// Fixes in Folge auf [_current].
+  int _fixesOnCurrent = 0;
+
+  /// Stand des Manövers davor, solange das neue erst einen Fix alt ist:
+  /// Springt ein einzelner verrauschter Fix nach vorn, geht es dorthin
+  /// zurück, statt alles dazwischen stumm zu lassen (#21).
+  int? _before;
+  Set<int> _beforeSteps = const <int>{};
+  bool _beforeFiredNow = false;
+
   /// Das Ziel ist erreicht ("Ziel erreicht" gesagt oder beim Start schon
   /// dort). Springt die Position danach an den Anfang, fährt eine neue Runde.
   bool _arrived = false;
@@ -216,7 +226,30 @@ class ManeuverAnnouncer {
     // beginnt die Fahrt von vorn (Replay in Schleife) - dann ist das eine
     // neue Runde, und alles wird wieder angesagt.
     var current = _current;
-    if (current != null && index < current) {
+    if (current != null &&
+        index < current &&
+        index == _before &&
+        _fixesOnCurrent <= 1) {
+      // Der Sprung nach vorn war ein einzelner Fix: zurück, ohne die
+      // schon gesagten Stufen des Manövers zu wiederholen.
+      _current = index;
+      _firedSteps
+        ..clear()
+        ..addAll(_beforeSteps);
+      _firedNow = _beforeFiredNow;
+      _before = null;
+      _fixesOnCurrent = 1;
+      current = index;
+      events.add(
+        AnnouncementPrepare(
+          textsFor(
+            index,
+            distanceMeters: progress.distanceToNextManeuverMeters,
+          ),
+        ),
+      );
+      _preparedFast = _fast;
+    } else if (current != null && index < current) {
       if (!_arrived || progress.traveledMeters > _restartMeters) {
         return const [];
       }
@@ -244,8 +277,15 @@ class ManeuverAnnouncer {
       policy.nowSeconds * (speedMps ?? 0),
     );
 
+    if (index == current) {
+      _fixesOnCurrent++;
+    }
     if (index != current) {
       final previous = current;
+      _before = previous;
+      _beforeSteps = {..._firedSteps};
+      _beforeFiredNow = _firedNow;
+      _fixesOnCurrent = 1;
       _current = index;
       _firedSteps.clear();
       _firedNow = false;
@@ -300,8 +340,12 @@ class ManeuverAnnouncer {
     for (final step in steps.reversed) {
       if (_inStep(toManeuver, step)) {
         if (_firedSteps.contains(step)) break;
+        // Erledigt sind alle Stufen darüber und die der anderen Tempoklasse,
+        // deren Bereich in den dieser Stufe hineinreicht: Nach "In 400
+        // Metern" und Bremsen unter die Schwelle sagte "In 300 Metern"
+        // dasselbe noch einmal (#23).
         for (final s in _allSteps) {
-          if (s >= step) _firedSteps.add(s);
+          if (s > step * 0.6) _firedSteps.add(s);
         }
         events.add(
           Announcement(
