@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:latlong2/latlong.dart';
 
 import '../api/routing.dart';
+import 'heading_filter.dart' show shortestTurn;
 import 'off_route.dart';
 
 /// Wo die Position gerade auf der Route steht.
@@ -62,6 +63,11 @@ class RouteProgress {
 /// Stelle, wo die Route sich selbst nahe kommt (Kehre, Hin- und Rückweg auf
 /// derselben Straße), auf den falschen Teil springt. Nur wenn das Fenster
 /// nichts Nahes findet, wird die ganze Route abgesucht.
+///
+/// Liegt der andere Teil innerhalb des Fensters (Wendeschleife an der
+/// nächsten Anschlussstelle einer Schnellstraße), hilft das Fenster nicht.
+/// Dann entscheidet bei der Fahrt der Kurs: Abschnitte, die mehr als 90°
+/// gegen ihn laufen, zählen [_againstCourseMeters] weiter weg (#21).
 class RouteTracker {
   RouteTracker(
     this.route, {
@@ -92,6 +98,14 @@ class RouteTracker {
   /// Ab diesem Abstand zum Fenstertreffer wird die ganze Route abgesucht.
   static const double _rescanMeters = 50;
 
+  /// Aufschlag für Abschnitte gegen den Kurs. Größer als das übliche
+  /// Rauschen eines Fixes, kleiner als der Abstand, ab dem die Route als
+  /// verlassen gilt: Wer wirklich gewendet hat, landet trotzdem dort.
+  static const double _againstCourseMeters = 30;
+
+  /// Darunter ist der Kurs eines Fixes zu unruhig, um mitzuentscheiden.
+  static const double _courseMinSpeedMps = 3;
+
   /// Länge der Route entlang der Geometrie in Metern.
   double get lengthMeters => _cumulative.isEmpty ? 0 : _cumulative.last;
 
@@ -110,6 +124,12 @@ class RouteTracker {
     }
 
     final segments = _points.length - 1;
+    final course =
+        headingDegrees != null &&
+            speedMps != null &&
+            speedMps >= _courseMinSpeedMps
+        ? headingDegrees
+        : null;
     _Hit? hit;
     final last = _lastSegment;
     if (last != null) {
@@ -117,11 +137,12 @@ class RouteTracker {
         position,
         math.max(0, last - _windowBack),
         math.min(segments - 1, last + _windowAhead),
+        course,
       );
     }
     if (hit == null || hit.distance > _rescanMeters) {
-      final full = _nearest(position, 0, segments - 1);
-      if (hit == null || full.distance < hit.distance) {
+      final full = _nearest(position, 0, segments - 1, course);
+      if (hit == null || full.score < hit.score) {
         hit = full;
       }
     }
@@ -176,11 +197,11 @@ class RouteTracker {
     );
   }
 
-  _Hit _nearest(LatLng p, int from, int to) {
+  _Hit _nearest(LatLng p, int from, int to, double? course) {
     _Hit? best;
     for (var i = from; i <= to; i++) {
-      final hit = _project(p, i);
-      if (best == null || hit.distance < best.distance) {
+      final hit = _project(p, i, course);
+      if (best == null || hit.score < best.score) {
         best = hit;
       }
     }
@@ -190,7 +211,7 @@ class RouteTracker {
   /// Lotfußpunkt von [p] auf Abschnitt [i], in einer lokalen
   /// Plattkarten-Näherung um den Abschnittsanfang. Für Abschnitte von einigen
   /// hundert Metern ist der Fehler weit unter der GPS-Genauigkeit.
-  _Hit _project(LatLng p, int i) {
+  _Hit _project(LatLng p, int i, double? course) {
     final a = _points[i];
     final b = _points[i + 1];
     final cosLat = math.cos(a.latitude * math.pi / 180);
@@ -203,10 +224,19 @@ class RouteTracker {
     var t = len2 == 0 ? 0.0 : (px * bx + py * by) / len2;
     t = t.clamp(0.0, 1.0);
     final dx = px - t * bx, dy = py - t * by;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    final bearing = len2 == 0
+        ? null
+        : (math.atan2(bx, by) * 180 / math.pi) % 360;
+    final against =
+        course != null &&
+        bearing != null &&
+        shortestTurn(bearing, course).abs() > 90;
     return _Hit(
       segment: i,
       t: t,
-      distance: math.sqrt(dx * dx + dy * dy),
+      distance: distance,
+      score: against ? distance + _againstCourseMeters : distance,
       point: LatLng(
         a.latitude + t * (b.latitude - a.latitude),
         a.longitude + t * (b.longitude - a.longitude),
@@ -219,12 +249,16 @@ class _Hit {
   final int segment;
   final double t;
   final double distance;
+
+  /// [distance] plus Aufschlag gegen den Kurs; danach wird gewählt.
+  final double score;
   final LatLng point;
 
   const _Hit({
     required this.segment,
     required this.t,
     required this.distance,
+    required this.score,
     required this.point,
   });
 }

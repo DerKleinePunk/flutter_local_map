@@ -1303,6 +1303,7 @@ class _FlutterMapRendererState extends State<_FlutterMapRenderer>
         onMapReady: () {
           _mapReady = true;
           _controller.reportZoom(_mapController.camera.zoom);
+          _controller.viewReady(this);
         },
         onTap: (tapPosition, latLng) => _controller.clearHighlight(),
         // Wer die Karte mit dem Finger verschiebt, will woanders hinsehen -

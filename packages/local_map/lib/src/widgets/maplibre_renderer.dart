@@ -511,6 +511,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     } else if (fix != null) {
       positionChanged(fix);
     }
+    _controller.viewReady(this);
   }
 
   void _send(String source, String data) {
