@@ -77,6 +77,15 @@ LatLng centerWithinTiles({
   return fallback;
 }
 
+/// Rueckt [p] in [bounds]; ohne Grenzen bleibt [p].
+LatLng clampToBounds(LatLng p, LatLngBounds? bounds) {
+  if (bounds == null || bounds.contains(p)) return p;
+  return LatLng(
+    p.latitude.clamp(bounds.south, bounds.north),
+    p.longitude.clamp(bounds.west, bounds.east),
+  );
+}
+
 /// Waehlt die Grenzen, in denen sich die Kamera bewegen darf.
 ///
 /// Vorrang hat eine ausdrueckliche Vorgabe aus der [configured]-Konfiguration.

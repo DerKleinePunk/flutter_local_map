@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
+import 'package:flutter_map/flutter_map.dart' show LatLngBounds;
 import 'package:latlong2/latlong.dart' show Distance, LatLng, LengthUnit;
 
 import '../api/position.dart';
@@ -18,7 +19,7 @@ import '../navigation/heading_filter.dart' show shortestTurn;
 import '../services/map_camera_bounds.dart';
 import '../services/maplibre_style.dart';
 import '../services/mbtiles_sources.dart'
-    show readMbtilesMaxZoom, resolveExtraSourcePath;
+    show readMbtilesInfo, resolveExtraSourcePath;
 import 'map_attribution.dart';
 import 'map_view.dart' show MapLayerStyle;
 
@@ -216,6 +217,14 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   /// mindestens bis [MapConfig.overzoomUntil] ([effectiveMaxZoom]).
   late double _maxZoom;
 
+  /// Niedrigste Zoomstufe wie bei flutter_map ([effectiveMinZoom]).
+  late double _minZoom;
+
+  /// Wohin die Kamera darf: Vorgabe oder Abdeckung der Kacheln. MapLibre
+  /// selbst kennt die Grenzen nicht; nach einer Geste holt [_syncCamera]
+  /// die Karte zurück.
+  LatLngBounds? _cameraBounds;
+
   int? _viewId;
   String? _styleJson;
   String? _error;
@@ -254,6 +263,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     super.initState();
     _config = widget.config ?? MapConfig.defaults;
     _maxZoom = _config.maxZoom;
+    _minZoom = math.min(_config.minZoom, _maxZoom);
     _zoom = _config.initialZoom;
     _center = _config.center ?? fallbackCenter;
     _controller.attachView(this);
@@ -340,11 +350,43 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (path == null) return _fail('no mbtilesPath');
     final assets = _config.vectorStyleAssets;
     if (assets.isEmpty) return _fail('no vector style');
+    // Fehlt die Datei, ist sie kaputt oder Raster, zeigte MapLibre nur eine
+    // schwarze Fläche. Dann übernimmt flutter_map: Es meldet den Fehler
+    // richtig und kann Raster zeichnen (#15).
+    if (!File(path).existsSync()) return _fail('mbtiles missing: $path');
+    final info = readMbtilesInfo(path);
+    if (info == null) return _fail('mbtiles unreadable: $path');
+    final format = info.format;
+    if (format != null && format != 'pbf') {
+      return _fail('mbtiles format $format, MapLibre needs pbf');
+    }
     _maxZoom = effectiveMaxZoom(
-      fromMetadata: readMbtilesMaxZoom(path),
+      fromMetadata: info.maxZoom,
       configured: _config.maxZoom,
       overzoomUntil: _config.overzoomUntil,
     );
+    // Wie bei flutter_map; eine Übersichtskarte mit maxzoom unter minZoom
+    // darf die Grenzen nicht umdrehen.
+    _minZoom = math.min(
+      effectiveMinZoom(
+        fromMetadata: info.minZoom ?? _config.minZoom,
+        max: _maxZoom,
+        tiles: info.bounds,
+      ),
+      _maxZoom,
+    );
+    _cameraBounds = effectiveCameraBounds(
+      configured: _config.cameraBounds,
+      tiles: info.bounds,
+    );
+    if (!MapLibreRenderer._cameraPlaced) {
+      // Ohne Vorgabe die Mitte der Kacheln, nicht 0/0 im Atlantik (#16).
+      _center = centerWithinTiles(
+        configured: _config.center,
+        bounds: info.bounds,
+      );
+      _zoom = _zoom.clamp(_minZoom, _maxZoom);
+    }
     final asset = assets[_config.initialVectorStyleIndex % assets.length];
     try {
       final raw =
@@ -380,7 +422,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
       _controller.reportMapState(
         isVectorMode: true,
         activeStyleName: asset.split('/').last,
-        minZoom: _config.minZoom,
+        minZoom: _minZoom,
         maxZoom: _maxZoom,
       );
       _controller.reportZoom(_zoom);
@@ -521,7 +563,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _zoom = searchResultZoom(
       configured: _config.searchResultZoom,
       fromResult: place.zoom,
-      min: _config.minZoom,
+      min: _minZoom,
       max: _maxZoom,
     );
     _center = place.location;
@@ -561,7 +603,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
                     maxZoom: _maxZoom + maplibreZoomOffset,
                   ) -
                   maplibreZoomOffset)
-              .clamp(_config.minZoom, _maxZoom);
+              .clamp(_minZoom, _maxZoom);
     _center = LatLng((south + north) / 2, (west + east) / 2);
     _api.cameraPadded(
       id,
@@ -581,7 +623,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     final target = steppedZoom(
       current: _zoom,
       direction: direction,
-      min: _config.minZoom,
+      min: _minZoom,
       max: _maxZoom,
     );
     if (target == _zoom) return;
@@ -612,7 +654,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         current: _zoom,
         followZoom: _config.followZoom,
         apply: _zoomOnFollow,
-        min: _config.minZoom,
+        min: _minZoom,
         max: _maxZoom,
       );
       _zoomOnFollow = false;
@@ -719,10 +761,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
         _controller.followPosition = false;
       }
       if (scale != 1 && scale > 0) {
-        _zoom = (_zoom + math.log(scale) / math.ln2).clamp(
-          _config.minZoom,
-          _maxZoom,
-        );
+        _zoom = (_zoom + math.log(scale) / math.ln2).clamp(_minZoom, _maxZoom);
         _controller.reportZoom(_zoom);
       }
     }
@@ -733,8 +772,22 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     if (!mounted || id == null) return;
     final cam = _api.getCamera(id);
     if (cam == null) return;
-    _zoom = cam.zoom - maplibreZoomOffset;
-    _center = LatLng(cam.latitude, cam.longitude);
+    final zoom = cam.zoom - maplibreZoomOffset;
+    final center = LatLng(cam.latitude, cam.longitude);
+    // MapLibre kennt die Grenzen nicht: Was die Geste darüber hinaus
+    // geschoben oder gezoomt hat, geht zurück. Sonst stand z. B. 19,3 bei
+    // einem Maximum von 17, und "+" zoomte heraus (#16).
+    _zoom = zoom.clamp(_minZoom, _maxZoom);
+    _center = clampToBounds(center, _cameraBounds);
+    if (_zoom != zoom || _center != center) {
+      _api.camera(
+        id,
+        latitude: _center!.latitude,
+        longitude: _center!.longitude,
+        zoom: _mlZoom,
+        durationMs: 300,
+      );
+    }
     _controller.reportZoom(_zoom);
   }
 
