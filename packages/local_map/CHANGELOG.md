@@ -2,6 +2,12 @@
 
 ## Unveröffentlicht
 
+## 0.15.0
+
+- **flutter_map 8.4.0** (vorher 8.3.2), ohne das neue Hintergrundraster
+  (`backgroundGridOptions: null`): Unter fehlenden Kacheln bleibt die Fläche
+  einfarbig wie bisher. Gerätetest auf dem Test-Pi (20 min Fahrt, Zoom 16):
+  Speicher und Bildrate gleich wie mit 8.3.2.
 - **MapLibre: ein Stil je Themawechsel.** MaterialApp blendet ein neues
   Thema über mehrere Frames ein; für jedes Zwischen-Schema entstand ein
   neuer Stil, den MapLibre ganz neu lud (am Pi ~9-mal je Tag/Nacht-Wechsel).

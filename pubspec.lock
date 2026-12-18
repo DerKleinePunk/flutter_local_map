@@ -320,7 +320,7 @@ packages:
       path: "packages/local_map"
       relative: true
     source: path
-    version: "0.14.2"
+    version: "0.15.0"
   logging:
     dependency: transitive
     description:
