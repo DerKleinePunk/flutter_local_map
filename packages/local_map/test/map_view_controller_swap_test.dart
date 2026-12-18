@@ -20,7 +20,7 @@ String _rasterMbtiles() {
       "INSERT INTO metadata VALUES ('format', 'png'), ('minzoom', '8'), "
       "('maxzoom', '16'), ('bounds', '8,50,10,52')",
     )
-    ..dispose();
+    ..close();
   return path;
 }
 
