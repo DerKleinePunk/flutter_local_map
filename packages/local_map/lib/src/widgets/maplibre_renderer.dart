@@ -342,7 +342,11 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
   void _fail(String message) {
     if (_error != null) return;
     _error = message;
-    widget.onFailed(message);
+    // Nach dem Bild: Eine fehlende Datei fällt schon in initState auf, und
+    // der Gastgeber baut als Antwort um (setState mitten im Bauen).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _error == message) widget.onFailed(message);
+    });
   }
 
   Future<void> _loadStyle() async {

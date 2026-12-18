@@ -142,9 +142,20 @@ class MapView extends StatefulWidget {
 }
 
 class _MapViewState extends State<MapView> {
-  /// MapLibre ist hier gescheitert (Ansicht abgelehnt, Stil nicht geladen);
-  /// bis zum Neuaufbau zeichnet flutter_map.
+  /// MapLibre ist hier gescheitert (Ansicht abgelehnt, Stil nicht geladen,
+  /// Datei unbrauchbar); flutter_map zeichnet, bis eine andere Karte oder
+  /// ein anderer Renderer kommt (#14).
   bool _maplibreFailed = false;
+
+  @override
+  void didUpdateWidget(MapView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final renderer = (widget.config ?? MapConfig.defaults).renderer;
+    final before = (oldWidget.config ?? MapConfig.defaults).renderer;
+    if (oldWidget.mbtilesPath != widget.mbtilesPath || before != renderer) {
+      _maplibreFailed = false;
+    }
+  }
 
   bool get _useMaplibre {
     if (_maplibreFailed) return false;
@@ -158,7 +169,10 @@ class _MapViewState extends State<MapView> {
         'libmaplibre_view.so could not be loaded, using flutter_map',
       );
     }
-    return available;
+    // Noch keine Karte (Pfad wird ermittelt oder geladen): Das ist kein
+    // Fehler. flutter_map wartet darauf, MapLibre übernimmt, sobald der
+    // Pfad da ist.
+    return available && widget.mbtilesPath != null;
   }
 
   @override

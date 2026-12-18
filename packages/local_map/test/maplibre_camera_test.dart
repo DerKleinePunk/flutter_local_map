@@ -298,6 +298,43 @@ void main() {
     expect(api.gestures, hasLength(1));
   });
 
+  testWidgets(
+    'MapView: no path yet is not a failure, a new path retries (#14)',
+    (tester) async {
+      Future<void> show(String? path) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 800,
+              height: 600,
+              child: MapView(
+                mbtilesPath: path,
+                config: MapConfig(renderer: MapRenderer.maplibre),
+                controller: map,
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump();
+        }
+      }
+
+      final libre = find.byType(MapLibreRenderer);
+      await show(null);
+      expect(libre, findsNothing, reason: 'flutter_map waits for the path');
+      await show(tiles);
+      expect(libre, findsOneWidget, reason: 'the path came: MapLibre');
+      await show('/nonexistent.mbtiles');
+      expect(libre, findsNothing, reason: 'failed: flutter_map');
+      await show(tiles);
+      expect(libre, findsOneWidget, reason: 'another map: MapLibre again');
+    },
+  );
+
   testWidgets('without a centre it starts in the middle of the tiles (#16)', (
     tester,
   ) async {
