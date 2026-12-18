@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ihs_maplibre_view/ihs_maplibre_view.dart';
@@ -260,6 +261,64 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
     _loadStyle();
   }
 
+  /// Farben, mit denen der Stil gebaut ist; ändert sich das Thema, wird er
+  /// neu gebaut.
+  ColorScheme? _styleScheme;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scheme = _styleScheme;
+    if (scheme != null && scheme != Theme.of(context).colorScheme) {
+      _loadStyle();
+    }
+  }
+
+  /// Wie bei flutter_map: Controller, Konfiguration, Karte und Farben
+  /// dürfen sich ändern, ohne dass die Ansicht neu entsteht. Bisher blieb
+  /// alles beim Stand von initState - der Folge-Zoom aus den Optionen wirkte
+  /// erst nach einem Seitenwechsel (#13).
+  @override
+  void didUpdateWidget(MapLibreRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      final before = oldWidget.controller ?? _ownedController;
+      before?.removeListener(_pushOverlays);
+      before?.detachView(this);
+      if (widget.controller != null) {
+        _ownedController?.dispose();
+        _ownedController = null;
+      }
+      _controller.attachView(this);
+      _controller.addListener(_pushOverlays);
+      _pushOverlays();
+    }
+    final before = _config;
+    if (!identical(oldWidget.config, widget.config)) {
+      _config = widget.config ?? MapConfig.defaults;
+    }
+    final restyle =
+        oldWidget.mbtilesPath != widget.mbtilesPath ||
+        !identical(oldWidget.layerStyle, widget.layerStyle) ||
+        !listEquals(before.vectorStyleAssets, _config.vectorStyleAssets) ||
+        before.initialVectorStyleIndex != _config.initialVectorStyleIndex ||
+        !mapEquals(before.extraVectorSources, _config.extraVectorSources) ||
+        before.maplibreGlyphs != _config.maplibreGlyphs ||
+        before.maxZoom != _config.maxZoom ||
+        before.overzoomUntil != _config.overzoomUntil;
+    if (restyle) {
+      _error = null;
+      _loadStyle();
+    }
+    if (before.followZoom != _config.followZoom) {
+      // In den Optionen geändert: gleich zeigen, nicht erst beim nächsten
+      // Einschalten des Folgemodus.
+      _zoomOnFollow = true;
+      final fix = _controller.position;
+      if (fix != null && _controller.followPosition) positionChanged(fix);
+    }
+  }
+
   @override
   void dispose() {
     if (_viewId != null) MapLibreRenderer._parkedAt = MapLibreRenderer._now();
@@ -293,6 +352,7 @@ class _MapLibreRendererState extends State<MapLibreRenderer>
               as Map<String, dynamic>;
       if (!mounted) return;
       final scheme = Theme.of(context).colorScheme;
+      _styleScheme = scheme;
       final s = widget.layerStyle;
       final style = buildMaplibreStyle(
         raw,

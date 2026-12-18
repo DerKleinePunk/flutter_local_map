@@ -224,6 +224,43 @@ void main() {
     expect(last.padding, EdgeInsets.zero);
   });
 
+  testWidgets('a new followZoom from the options applies at once (#13)', (
+    tester,
+  ) async {
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    map.followPosition = true;
+    await drive(tester, 0);
+    expect(api.cams.last.zoom, 16 + maplibreZoomOffset);
+    final styles = api.styles;
+
+    // The host rebuilds with a new config (copyWith), the state stays.
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 14));
+    expect(api.cams.last.zoom, 14 + maplibreZoomOffset);
+    expect(map.zoom.value, 14);
+    expect(api.styles, styles, reason: 'only the zoom changed, not the style');
+  });
+
+  testWidgets('a new controller gets the view and its commands (#13)', (
+    tester,
+  ) async {
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    final old = map;
+    final fresh = LocalMapController();
+    addTearDown(fresh.dispose);
+    map = fresh;
+    await pumpMap(tester, config: MapConfig(maxZoom: 17, followZoom: 16));
+    map = old;
+
+    final before = api.cams.length;
+    fresh.zoomIn();
+    await tester.pump();
+    expect(api.gestures, isNotEmpty, reason: 'zoom goes to the new view');
+    old.zoomIn();
+    await tester.pump();
+    expect(api.cams.length, before, reason: 'the old one has no view');
+    expect(api.gestures, hasLength(1));
+  });
+
   testWidgets('zooms past maxZoom up to overzoomUntil, like flutter_map', (
     tester,
   ) async {
